@@ -1,0 +1,74 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./themes.css";
+@import "./focus-ring.css";
+
+@layer base {
+    html,
+    body,
+    #root {
+        height: 100%;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background-color: var(--app-shell-bg);
+        color: var(--app-on-surface);
+        font-family: var(--app-font-sans);
+        font-size: 16px;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+    }
+
+    input,
+    textarea,
+    select,
+    [data-selectable="true"] {
+        user-select: text;
+    }
+
+    code,
+    kbd,
+    pre,
+    .sv-mono {
+        font-family: var(--app-font-mono);
+    }
+}
+
+/* Quiet Projection Booth shared surfaces & selection recipe */
+.sv-selected-surface {
+    background: linear-gradient(
+        135deg,
+        var(--app-selection-surface-strong),
+        var(--app-selection-surface)
+    );
+    border: 1px solid var(--app-selection-border);
+    box-shadow: 0 0 0 1px var(--app-selection-glow);
+    color: var(--app-selection-text-color);
+}
+
+.sv-video-stage {
+    background-color: #000000;
+    color: var(--pc-text);
+}
+
+.sv-drag-region {
+    -webkit-app-region: drag;
+    app-region: drag;
+}
+
+.sv-no-drag {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

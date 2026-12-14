@@ -1,0 +1,27 @@
+/* Always show a clear focus ring for keyboard navigation; never for pointer clicks.
+ * Uses :where() so explicit component rules can position rings inside clipping containers.
+ */
+
+:where(:focus:not(:focus-visible)) {
+    outline: none;
+}
+
+:where(:focus-visible) {
+    outline: var(--app-focus-ring-width, 2px) solid var(--app-focus-ring);
+    outline-offset: 2px;
+}
+
+.sv-focus-ring-inset:focus-visible {
+    outline: var(--app-focus-ring-width, 2px) solid var(--app-focus-ring);
+    outline-offset: -2px;
+}
+
+.sv-card-focus-ring:focus-visible {
+    outline: var(--app-focus-ring-width, 2px) solid var(--app-focus-ring);
+    outline-offset: 2px;
+}
+
+.sv-focus-ring-video:focus-visible {
+    outline: 2px solid var(--pc-text);
+    outline-offset: 2px;
+}

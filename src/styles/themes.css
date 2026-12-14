@@ -1,0 +1,490 @@
+/* 7 Theme Presets ported verbatim from reference palettes.
+ * Light-mode themes: light, cream
+ * Dark-mode themes: dark (default), mocha, night-owl, black-oled, high-contrast
+ */
+
+:root,
+[data-theme='dark'] {
+    color-scheme: dark;
+    --app-shell-bg: #0d0f12;
+    --app-rail-bg: #111318;
+    --app-content-bg: #161a22;
+    --app-widget-bg: #1e2330;
+    --app-heading-color: #d8dce8;
+    --app-muted-color: #a1aabd;
+    --app-selection-color: #78adff;
+
+    --app-header-bg: #111318;
+    --app-rail-border: transparent;
+    --app-on-surface: #e6e1e5;
+    --app-hover-overlay: rgba(255, 255, 255, 0.08);
+    --app-search-bg: rgba(255, 255, 255, 0.05);
+    --app-search-border: rgba(255, 255, 255, 0.09);
+    --app-selection-text-color: #a9caff;
+    --app-selection-on-color: #071225;
+    --app-selection-surface: color-mix(in srgb, var(--app-selection-color) 18%, transparent);
+    --app-selection-surface-strong: color-mix(in srgb, var(--app-selection-color) 28%, transparent);
+    --app-selection-border: color-mix(in srgb, var(--app-selection-color) 62%, transparent);
+    --app-selection-glow: color-mix(in srgb, var(--app-selection-color) 44%, transparent);
+    --app-progress-color: var(--app-selection-color);
+    --app-focus-ring: #8cbaff;
+    --app-focus-ring-width: 2px;
+
+    --app-status-success: #4ade80;
+    --app-status-warning: #fbbf24;
+    --app-status-danger: #ff8d9b;
+    --app-status-info: #8ab8ff;
+    --app-status-live: #ff8f8f;
+    --app-status-expiry: #fbbf24;
+
+    --app-content-shadow: -4px 8px 20px rgba(0, 0, 0, 0.18);
+    --app-widget-header-bg: #232840;
+    --app-widget-border: transparent;
+    --app-widget-shadow: none;
+    --app-widget-header-border: rgba(255, 255, 255, 0.05);
+    --app-card-hover-bg: #252b3a;
+    --app-separator: rgba(255, 255, 255, 0.14);
+
+    --app-body-color: #8b93a8;
+    --app-eyebrow-color: #a1aabd;
+
+    --app-provider-xtream: #78adff;
+    --app-provider-stalker: #34d399;
+    --app-provider-m3u: #fbbf24;
+
+    --app-expiry-warn-surface: color-mix(in srgb, #fbbf24 16%, transparent);
+    --app-expiry-expired-text: #ff8f8f;
+    --app-expiry-expired-surface: color-mix(in srgb, #ff8f8f 16%, transparent);
+
+    --app-accent-gradient: linear-gradient(
+        135deg,
+        rgba(120, 173, 255, 0.12) 0%,
+        rgba(92, 214, 255, 0.07) 100%
+    );
+    --app-hero-surface: rgba(30, 35, 48, 0.9);
+
+    --app-cta-bg: #f2f4f8;
+    --app-cta-fg: #0a0e14;
+    --app-cta-hover-bg: #ffffff;
+    --app-cta-meta-fg: #5a6274;
+    --app-rating-color: #ffcf5c;
+
+    --app-line-strong: rgba(255, 255, 255, 0.1);
+    --app-danger-text: var(--app-status-danger);
+    --app-danger-surface: rgba(255, 91, 110, 0.14);
+    --app-neutral-tag-surface: rgba(255, 255, 255, 0.08);
+    --app-list-selected-bg: var(--app-selection-surface);
+    --app-list-selected-fg: var(--app-selection-color);
+    --app-list-selected-outline: transparent;
+    --app-popover-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+    --app-popover-backdrop: rgba(4, 6, 10, 0.5);
+}
+
+[data-theme='light'] {
+    color-scheme: light;
+    --app-shell-bg: #eef0f3;
+    --app-rail-bg: #eef0f3;
+    --app-content-bg: #f5f6f8;
+    --app-widget-bg: #ffffff;
+    --app-heading-color: #1a1d23;
+    --app-muted-color: #535d6d;
+    --app-selection-color: #2f7bff;
+
+    --app-header-bg: #eef0f3;
+    --app-rail-border: transparent;
+    --app-on-surface: #1d1b1e;
+    --app-hover-overlay: rgba(0, 0, 0, 0.06);
+    --app-search-bg: rgba(255, 255, 255, 0.7);
+    --app-search-border: rgba(0, 0, 0, 0.1);
+    --app-selection-text-color: #164fa3;
+    --app-selection-on-color: #eef4ff;
+    --app-selection-surface: color-mix(in srgb, var(--app-selection-color) 14%, transparent);
+    --app-selection-surface-strong: color-mix(in srgb, var(--app-selection-color) 22%, transparent);
+    --app-selection-border: color-mix(in srgb, var(--app-selection-color) 52%, transparent);
+    --app-selection-glow: color-mix(in srgb, var(--app-selection-color) 34%, transparent);
+    --app-progress-color: var(--app-selection-color);
+    --app-focus-ring: #1d63e0;
+    --app-focus-ring-width: 2px;
+
+    --app-status-success: #15803d;
+    --app-status-warning: #8a5300;
+    --app-status-danger: #b3261e;
+    --app-status-info: #1a56b8;
+    --app-status-live: #d12c2c;
+    --app-status-expiry: #8a5300;
+
+    --app-content-shadow: -2px 4px 12px rgba(0, 0, 0, 0.06);
+    --app-widget-header-bg: #fafbfc;
+    --app-widget-border: transparent;
+    --app-widget-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.04);
+    --app-widget-header-border: rgba(0, 0, 0, 0.06);
+    --app-card-hover-bg: #f0f2f5;
+    --app-separator: rgba(0, 0, 0, 0.14);
+
+    --app-body-color: #4a5060;
+    --app-eyebrow-color: #535d6d;
+
+    --app-provider-xtream: #2f7bff;
+    --app-provider-stalker: #10b981;
+    --app-provider-m3u: #d97706;
+
+    --app-expiry-warn-surface: color-mix(in srgb, #d97706 16%, transparent);
+    --app-expiry-expired-text: #b3261e;
+    --app-expiry-expired-surface: color-mix(in srgb, #f44336 14%, transparent);
+
+    --app-accent-gradient: linear-gradient(
+        135deg,
+        rgba(47, 123, 255, 0.08) 0%,
+        rgba(92, 214, 255, 0.05) 100%
+    );
+    --app-hero-surface: rgba(47, 123, 255, 0.04);
+
+    --app-cta-bg: #1a1d23;
+    --app-cta-fg: #f5f6f8;
+    --app-cta-hover-bg: #2a2f3a;
+    --app-cta-meta-fg: rgba(245, 246, 248, 0.68);
+    --app-rating-color: #7a4a00;
+
+    --app-line-strong: rgba(0, 0, 0, 0.12);
+    --app-danger-text: var(--app-status-danger);
+    --app-danger-surface: color-mix(in srgb, #d12c2c 12%, transparent);
+    --app-neutral-tag-surface: rgba(0, 0, 0, 0.06);
+    --app-list-selected-bg: var(--app-selection-surface);
+    --app-list-selected-fg: var(--app-heading-color);
+    --app-list-selected-outline: var(--app-selection-border);
+    --app-popover-shadow: 0 24px 70px rgba(15, 20, 28, 0.18);
+    --app-popover-backdrop: rgba(20, 24, 32, 0.28);
+}
+
+[data-theme='cream'] {
+    color-scheme: light;
+    --app-shell-bg: #e9e1d4;
+    --app-rail-bg: #e9e1d4;
+    --app-content-bg: #f3eee4;
+    --app-widget-bg: #fcf8f0;
+    --app-heading-color: #302923;
+    --app-muted-color: #6d5e51;
+    --app-selection-color: #8a5a3b;
+
+    --app-header-bg: #e9e1d4;
+    --app-rail-border: transparent;
+    --app-widget-header-bg: #f7f1e7;
+    --app-widget-border: transparent;
+    --app-card-hover-bg: #eae1d4;
+    --app-on-surface: #302923;
+    --app-body-color: #5e5148;
+    --app-eyebrow-color: #6d5e51;
+    --app-hover-overlay: rgba(63, 43, 24, 0.06);
+    --app-search-bg: rgba(252, 248, 240, 0.8);
+    --app-search-border: rgba(63, 43, 24, 0.16);
+    --app-selection-text-color: #74482e;
+    --app-selection-on-color: #fff8f0;
+    --app-selection-surface: color-mix(in srgb, var(--app-selection-color) 14%, transparent);
+    --app-selection-surface-strong: color-mix(in srgb, var(--app-selection-color) 22%, transparent);
+    --app-selection-border: color-mix(in srgb, var(--app-selection-color) 52%, transparent);
+    --app-selection-glow: color-mix(in srgb, var(--app-selection-color) 34%, transparent);
+    --app-progress-color: var(--app-selection-color);
+    --app-focus-ring: #74482e;
+    --app-focus-ring-width: 2px;
+
+    --app-status-success: #15803d;
+    --app-status-warning: #8a5300;
+    --app-status-danger: #b3261e;
+    --app-status-info: #1a56b8;
+    --app-status-live: #d12c2c;
+    --app-status-expiry: #8a5300;
+
+    --app-provider-xtream: #2f7bff;
+    --app-provider-stalker: #10b981;
+    --app-provider-m3u: #d97706;
+    --app-expiry-warn-surface: color-mix(in srgb, #d97706 16%, transparent);
+    --app-expiry-expired-text: #b3261e;
+    --app-expiry-expired-surface: color-mix(in srgb, #f44336 14%, transparent);
+    --app-danger-text: var(--app-status-danger);
+    --app-danger-surface: color-mix(in srgb, #d12c2c 12%, transparent);
+    --app-neutral-tag-surface: rgba(0, 0, 0, 0.06);
+    --app-list-selected-bg: var(--app-selection-surface);
+    --app-list-selected-fg: var(--app-heading-color);
+    --app-list-selected-outline: var(--app-selection-border);
+
+    --app-content-shadow: -2px 4px 12px rgba(63, 43, 24, 0.06);
+    --app-widget-shadow: 0 2px 8px rgba(63, 43, 24, 0.05);
+    --app-widget-header-border: rgba(63, 43, 24, 0.08);
+    --app-separator: rgba(63, 43, 24, 0.16);
+    --app-line-strong: rgba(63, 43, 24, 0.16);
+    --app-accent-gradient: linear-gradient(135deg, rgba(138, 90, 59, 0.08), rgba(188, 153, 105, 0.05));
+    --app-hero-surface: rgba(138, 90, 59, 0.04);
+    --app-cta-bg: #382b23;
+    --app-cta-fg: #fcf8f0;
+    --app-cta-hover-bg: #4b382b;
+    --app-cta-meta-fg: rgba(252, 248, 240, 0.75);
+    --app-rating-color: #754600;
+    --app-popover-shadow: 0 24px 70px rgba(48, 34, 23, 0.18);
+    --app-popover-backdrop: rgba(48, 34, 23, 0.28);
+}
+
+[data-theme='mocha'] {
+    color-scheme: dark;
+    --app-shell-bg: #171310;
+    --app-rail-bg: #1e1916;
+    --app-content-bg: #251f1b;
+    --app-widget-bg: #302823;
+    --app-heading-color: #f0e3d2;
+    --app-muted-color: #c9b6a5;
+    --app-selection-color: #d5ad89;
+
+    --app-header-bg: #1e1916;
+    --app-rail-border: transparent;
+    --app-widget-header-bg: #382f29;
+    --app-widget-border: transparent;
+    --app-widget-shadow: none;
+    --app-card-hover-bg: #40352d;
+    --app-on-surface: #eaddce;
+    --app-body-color: #c0ad9d;
+    --app-eyebrow-color: #c9b6a5;
+    --app-hover-overlay: rgba(240, 227, 210, 0.08);
+    --app-search-bg: rgba(240, 227, 210, 0.05);
+    --app-search-border: rgba(240, 227, 210, 0.12);
+    --app-selection-text-color: #e1bc9b;
+    --app-selection-on-color: #2b1c11;
+    --app-selection-surface: color-mix(in srgb, var(--app-selection-color) 18%, transparent);
+    --app-selection-surface-strong: color-mix(in srgb, var(--app-selection-color) 28%, transparent);
+    --app-selection-border: color-mix(in srgb, var(--app-selection-color) 62%, transparent);
+    --app-selection-glow: color-mix(in srgb, var(--app-selection-color) 44%, transparent);
+    --app-progress-color: var(--app-selection-color);
+    --app-focus-ring: #edc49e;
+    --app-focus-ring-width: 2px;
+
+    --app-status-success: #4ade80;
+    --app-status-warning: #fbbf24;
+    --app-status-danger: #ff8d9b;
+    --app-status-info: #8ab8ff;
+    --app-status-live: #ff8f8f;
+    --app-status-expiry: #fbbf24;
+
+    --app-provider-xtream: #78adff;
+    --app-provider-stalker: #34d399;
+    --app-provider-m3u: #fbbf24;
+    --app-expiry-warn-surface: color-mix(in srgb, #fbbf24 16%, transparent);
+    --app-expiry-expired-text: #ff8f8f;
+    --app-expiry-expired-surface: color-mix(in srgb, #ff8f8f 16%, transparent);
+    --app-danger-text: var(--app-status-danger);
+    --app-danger-surface: rgba(255, 91, 110, 0.14);
+    --app-neutral-tag-surface: rgba(255, 255, 255, 0.08);
+    --app-list-selected-bg: var(--app-selection-surface);
+    --app-list-selected-fg: var(--app-selection-color);
+    --app-list-selected-outline: transparent;
+
+    --app-content-shadow: -4px 8px 20px rgba(0, 0, 0, 0.18);
+    --app-widget-header-border: rgba(240, 227, 210, 0.07);
+    --app-separator: rgba(240, 227, 210, 0.16);
+    --app-line-strong: rgba(240, 227, 210, 0.12);
+    --app-accent-gradient: linear-gradient(135deg, rgba(213, 173, 137, 0.1), rgba(161, 115, 79, 0.06));
+    --app-hero-surface: rgba(48, 40, 35, 0.9);
+    --app-cta-bg: #ecdfcd;
+    --app-cta-fg: #251f1b;
+    --app-cta-hover-bg: #fff5e8;
+    --app-cta-meta-fg: #625345;
+    --app-rating-color: #edc485;
+    --app-popover-shadow: 0 24px 70px rgba(15, 10, 6, 0.6);
+    --app-popover-backdrop: rgba(15, 10, 6, 0.5);
+}
+
+[data-theme='night-owl'] {
+    color-scheme: dark;
+    --app-shell-bg: #011627;
+    --app-rail-bg: #0b2232;
+    --app-content-bg: #071d2b;
+    --app-widget-bg: #102a3a;
+    --app-heading-color: #d6deeb;
+    --app-muted-color: #a5b8ca;
+    --app-selection-color: #82aaff;
+
+    --app-header-bg: #0b2232;
+    --app-rail-border: transparent;
+    --app-widget-header-bg: #102a3a;
+    --app-widget-border: transparent;
+    --app-widget-shadow: none;
+    --app-widget-header-border: rgba(255, 255, 255, 0.05);
+    --app-card-hover-bg: #17384b;
+    --app-on-surface: #d6deeb;
+    --app-hover-overlay: rgba(255, 255, 255, 0.08);
+    --app-search-bg: rgba(255, 255, 255, 0.05);
+    --app-search-border: rgba(255, 255, 255, 0.09);
+    --app-body-color: #b8c8d9;
+    --app-eyebrow-color: #a5b8ca;
+    --app-selection-text-color: #b3ccff;
+    --app-selection-on-color: #011627;
+    --app-selection-surface: color-mix(in srgb, var(--app-selection-color) 18%, transparent);
+    --app-selection-surface-strong: color-mix(in srgb, var(--app-selection-color) 28%, transparent);
+    --app-selection-border: color-mix(in srgb, var(--app-selection-color) 62%, transparent);
+    --app-selection-glow: color-mix(in srgb, var(--app-selection-color) 44%, transparent);
+    --app-progress-color: var(--app-selection-color);
+    --app-focus-ring: #a7c5ff;
+    --app-focus-ring-width: 2px;
+
+    --app-status-success: #4ade80;
+    --app-status-warning: #fbbf24;
+    --app-status-danger: #ff8d9b;
+    --app-status-info: #8ab8ff;
+    --app-status-live: #ff8f8f;
+    --app-status-expiry: #fbbf24;
+
+    --app-provider-xtream: #82aaff;
+    --app-provider-stalker: #34d399;
+    --app-provider-m3u: #fbbf24;
+    --app-expiry-warn-surface: color-mix(in srgb, #fbbf24 16%, transparent);
+    --app-expiry-expired-text: #ff8f8f;
+    --app-expiry-expired-surface: color-mix(in srgb, #ff8f8f 16%, transparent);
+    --app-danger-text: var(--app-status-danger);
+    --app-danger-surface: rgba(255, 91, 110, 0.14);
+    --app-neutral-tag-surface: rgba(255, 255, 255, 0.08);
+    --app-list-selected-bg: var(--app-selection-surface);
+    --app-list-selected-fg: var(--app-selection-color);
+    --app-list-selected-outline: transparent;
+    --app-separator: rgba(255, 255, 255, 0.14);
+    --app-line-strong: rgba(255, 255, 255, 0.1);
+    --app-content-shadow: -4px 8px 20px rgba(0, 0, 0, 0.18);
+    --app-accent-gradient: linear-gradient(135deg, rgba(130, 170, 255, 0.12), rgba(127, 219, 202, 0.07));
+    --app-hero-surface: rgba(16, 42, 58, 0.9);
+    --app-cta-bg: #d6deeb;
+    --app-cta-fg: #011627;
+    --app-cta-hover-bg: #edf3fc;
+    --app-cta-meta-fg: #43586c;
+    --app-rating-color: #ffcf5c;
+    --app-popover-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+    --app-popover-backdrop: rgba(1, 22, 39, 0.5);
+}
+
+[data-theme='black-oled'] {
+    color-scheme: dark;
+    --app-shell-bg: #000000;
+    --app-rail-bg: #080808;
+    --app-content-bg: #000000;
+    --app-widget-bg: #121212;
+    --app-heading-color: #dedede;
+    --app-muted-color: #a3a3a3;
+    --app-selection-color: #8ab4f8;
+
+    --app-header-bg: #080808;
+    --app-rail-border: transparent;
+    --app-widget-header-bg: #121212;
+    --app-widget-border: transparent;
+    --app-widget-shadow: none;
+    --app-widget-header-border: rgba(255, 255, 255, 0.05);
+    --app-card-hover-bg: #1c1c1c;
+    --app-on-surface: #dedede;
+    --app-hover-overlay: rgba(255, 255, 255, 0.08);
+    --app-search-bg: rgba(255, 255, 255, 0.05);
+    --app-search-border: rgba(255, 255, 255, 0.09);
+    --app-body-color: #b8b8b8;
+    --app-eyebrow-color: #a3a3a3;
+    --app-selection-text-color: #aecbfa;
+    --app-selection-on-color: #000000;
+    --app-selection-surface: color-mix(in srgb, var(--app-selection-color) 18%, transparent);
+    --app-selection-surface-strong: color-mix(in srgb, var(--app-selection-color) 28%, transparent);
+    --app-selection-border: color-mix(in srgb, var(--app-selection-color) 62%, transparent);
+    --app-selection-glow: color-mix(in srgb, var(--app-selection-color) 44%, transparent);
+    --app-progress-color: var(--app-selection-color);
+    --app-focus-ring: #aecbfa;
+    --app-focus-ring-width: 2px;
+
+    --app-status-success: #4ade80;
+    --app-status-warning: #fbbf24;
+    --app-status-danger: #ff8d9b;
+    --app-status-info: #8ab8ff;
+    --app-status-live: #ff8f8f;
+    --app-status-expiry: #fbbf24;
+
+    --app-provider-xtream: #8ab4f8;
+    --app-provider-stalker: #34d399;
+    --app-provider-m3u: #fbbf24;
+    --app-expiry-warn-surface: color-mix(in srgb, #fbbf24 16%, transparent);
+    --app-expiry-expired-text: #ff8f8f;
+    --app-expiry-expired-surface: color-mix(in srgb, #ff8f8f 16%, transparent);
+    --app-danger-text: var(--app-status-danger);
+    --app-danger-surface: rgba(255, 91, 110, 0.14);
+    --app-neutral-tag-surface: rgba(255, 255, 255, 0.08);
+    --app-list-selected-bg: var(--app-selection-surface);
+    --app-list-selected-fg: var(--app-selection-color);
+    --app-list-selected-outline: transparent;
+    --app-separator: rgba(255, 255, 255, 0.14);
+    --app-line-strong: rgba(255, 255, 255, 0.1);
+    --app-content-shadow: -4px 8px 20px rgba(0, 0, 0, 0.18);
+    --app-accent-gradient: linear-gradient(135deg, rgba(138, 180, 248, 0.08), rgba(138, 180, 248, 0.03));
+    --app-hero-surface: #121212;
+    --app-cta-bg: #dedede;
+    --app-cta-fg: #000000;
+    --app-cta-hover-bg: #eeeeee;
+    --app-cta-meta-fg: #505050;
+    --app-rating-color: #ffcf5c;
+    --app-popover-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+    --app-popover-backdrop: rgba(0, 0, 0, 0.5);
+}
+
+[data-theme='high-contrast'] {
+    color-scheme: dark;
+    --app-shell-bg: #000000;
+    --app-rail-bg: #000000;
+    --app-content-bg: #000000;
+    --app-widget-bg: #0f0f0f;
+    --app-heading-color: #ffffff;
+    --app-muted-color: #e6e6e6;
+    --app-selection-color: #ffd60a;
+
+    --app-header-bg: #000000;
+    --app-rail-border: transparent;
+    --app-widget-header-bg: #0f0f0f;
+    --app-card-hover-bg: #1f1f1f;
+    --app-on-surface: #ffffff;
+    --app-body-color: #f0f0f0;
+    --app-eyebrow-color: #e6e6e6;
+    --app-hover-overlay: rgba(255, 255, 255, 0.16);
+    --app-search-bg: #000000;
+    --app-search-border: rgba(255, 255, 255, 0.6);
+    --app-widget-border: rgba(255, 255, 255, 0.45);
+    --app-widget-shadow: none;
+    --app-widget-header-border: rgba(255, 255, 255, 0.45);
+    --app-separator: rgba(255, 255, 255, 0.45);
+    --app-line-strong: rgba(255, 255, 255, 0.55);
+    --app-selection-text-color: #ffe14d;
+    --app-selection-on-color: #000000;
+    --app-selection-surface: color-mix(in srgb, var(--app-selection-color) 18%, transparent);
+    --app-selection-surface-strong: color-mix(in srgb, var(--app-selection-color) 28%, transparent);
+    --app-selection-border: color-mix(in srgb, var(--app-selection-color) 62%, transparent);
+    --app-selection-glow: color-mix(in srgb, var(--app-selection-color) 44%, transparent);
+    --app-progress-color: var(--app-selection-color);
+    --app-focus-ring: #ffd60a;
+    --app-focus-ring-width: 3px;
+
+    --app-status-success: #4ade80;
+    --app-status-warning: #fbbf24;
+    --app-status-danger: #ff8d9b;
+    --app-status-info: #8ab8ff;
+    --app-status-live: #ff8f8f;
+    --app-status-expiry: #fbbf24;
+
+    --app-provider-xtream: #78adff;
+    --app-provider-stalker: #34d399;
+    --app-provider-m3u: #fbbf24;
+    --app-expiry-warn-surface: color-mix(in srgb, #fbbf24 16%, transparent);
+    --app-expiry-expired-text: #ff8f8f;
+    --app-expiry-expired-surface: color-mix(in srgb, #ff8f8f 16%, transparent);
+    --app-danger-text: var(--app-status-danger);
+    --app-danger-surface: rgba(255, 91, 110, 0.14);
+    --app-neutral-tag-surface: rgba(255, 255, 255, 0.08);
+    --app-list-selected-bg: var(--app-selection-surface);
+    --app-list-selected-fg: var(--app-selection-color);
+    --app-list-selected-outline: var(--app-selection-color);
+
+    --app-content-shadow: none;
+    --app-accent-gradient: linear-gradient(135deg, rgba(255, 214, 10, 0.1), rgba(255, 214, 10, 0.04));
+    --app-hero-surface: #0f0f0f;
+    --app-cta-bg: #ffffff;
+    --app-cta-fg: #000000;
+    --app-cta-hover-bg: #ffd60a;
+    --app-cta-meta-fg: #333333;
+    --app-rating-color: #ffd60a;
+    --app-popover-shadow: 0 24px 70px rgba(0, 0, 0, 0.7);
+    --app-popover-backdrop: rgba(0, 0, 0, 0.7);
+}

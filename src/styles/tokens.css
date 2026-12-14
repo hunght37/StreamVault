@@ -1,0 +1,99 @@
+:root {
+    /* ── Typography scale (rem; 11px floor) ── */
+    --app-text-2xs: 0.6875rem; /* 11px */
+    --app-text-xs: 0.75rem; /* 12px */
+    --app-text-sm: 0.8125rem; /* 13px */
+    --app-text-md: 0.875rem; /* 14px */
+    --app-text-lg: 0.9375rem; /* 15px */
+    --app-text-xl: 1.125rem; /* 18px */
+    --app-text-2xl: 1.375rem; /* 22px */
+    --app-text-display-sm: 1.75rem; /* 28px */
+    --app-text-display-md: 2.25rem; /* 36px */
+    --app-text-display-lg: 3rem; /* 48px */
+
+    --app-font-sans: 'Inter Variable', Inter, 'Segoe UI', system-ui, sans-serif;
+    --app-font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+    /* ── Spacing scale (4px base + 2/6/10px half steps) ── */
+    --app-space-0-5: 2px;
+    --app-space-1: 4px;
+    --app-space-1-5: 6px;
+    --app-space-2: 8px;
+    --app-space-2-5: 10px;
+    --app-space-3: 12px;
+    --app-space-4: 16px;
+    --app-space-5: 20px;
+    --app-space-6: 24px;
+    --app-space-8: 32px;
+    --app-space-10: 40px;
+    --app-space-12: 48px;
+
+    /* ── Radius scale ── */
+    --app-radius-2xs: 2px;
+    --app-radius-xs: 4px;
+    --app-radius-sm: 6px;
+    --app-radius-md: 8px;
+    --app-radius-lg: 10px;
+    --app-radius-xl: 12px;
+    --app-radius-2xl: 14px;
+    --app-radius-3xl: 16px;
+    --app-radius-4xl: 20px;
+    --app-radius-full: 999px;
+
+    /* ── Elevation ── */
+    --app-elev-1: 0 1px 4px rgba(0, 0, 0, 0.55);
+    --app-elev-2: 0 6px 16px rgba(0, 0, 0, 0.12);
+    --app-elev-3: 0 12px 32px rgba(0, 0, 0, 0.45);
+    --app-elev-4: 0 18px 40px rgba(0, 0, 0, 0.35);
+    --app-elev-5: 0 20px 60px rgba(0, 0, 0, 0.45);
+
+    /* ── Z layers ── */
+    --app-z-floating: 900;
+    --app-z-drawer: 950;
+    --app-z-overlay: 1000;
+    --app-z-popover: 1200;
+    --app-z-drop-target: 9999;
+    --app-z-window-controls: 10000;
+
+    /* ── Focus ring default width (overridden to 3px in high-contrast) ── */
+    --app-focus-ring-width: 2px;
+
+    /* ── Fixed Player Stage Palette (never follows app chrome theme) ── */
+    --pc-bg: #000000;
+    --pc-surface: rgba(12, 15, 22, 0.88);
+    --pc-text: #f5f7fa;
+    --pc-muted: rgba(245, 247, 250, 0.72);
+    --pc-accent: #4f8eff;
+    --pc-progress: #4f8eff;
+    --pc-live: #ff5b6e;
+    --pc-danger: #ff5b6e;
+    --pc-scrim: linear-gradient(
+        to top,
+        rgba(0, 0, 0, 0.86) 0%,
+        rgba(0, 0, 0, 0.45) 55%,
+        rgba(0, 0, 0, 0) 100%
+    );
+
+    /* ── Cover Grid Sizes (default: medium) ── */
+    --cover-grid-min-width: 156px;
+    --cover-rail-width: 148px;
+    --cover-gap: 14px;
+}
+
+[data-cover-size='small'] {
+    --cover-grid-min-width: 128px;
+    --cover-rail-width: 122px;
+    --cover-gap: 12px;
+}
+
+[data-cover-size='medium'] {
+    --cover-grid-min-width: 156px;
+    --cover-rail-width: 148px;
+    --cover-gap: 14px;
+}
+
+[data-cover-size='large'] {
+    --cover-grid-min-width: 192px;
+    --cover-rail-width: 184px;
+    --cover-gap: 16px;
+}

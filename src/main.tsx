@@ -1,14 +1,16 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { App } from './App';
+import { initI18n } from './i18n';
+import './styles/index.css';
+
+initI18n('en');
 
 const rootEl = document.getElementById('root');
 if (rootEl) {
     createRoot(rootEl).render(
         <StrictMode>
-            <main style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>
-                <h1>StreamVault</h1>
-                <p>Desktop runtime initialized.</p>
-            </main>
+            <App />
         </StrictMode>
     );
 }

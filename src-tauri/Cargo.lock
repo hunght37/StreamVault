@@ -3315,6 +3315,7 @@ dependencies = [
  "base64 0.22.1",
  "hmac",
  "pbkdf2",
+ "rand 0.8.8",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3335,6 +3336,7 @@ dependencies = [
  "sv-core",
  "thiserror 2.0.21",
  "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -3379,6 +3381,7 @@ dependencies = [
  "serde_json",
  "sv-core",
  "thiserror 2.0.21",
+ "url",
  "xz2",
 ]
 

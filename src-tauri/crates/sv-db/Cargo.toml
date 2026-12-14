@@ -6,9 +6,10 @@ license.workspace = true
 
 [dependencies]
 sv-core = { path = "../sv-core" }
-rusqlite = { workspace = true }
+rusqlite = { workspace = true, features = ["functions"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 chrono = { workspace = true }
+unicode-normalization = { workspace = true }

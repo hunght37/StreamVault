@@ -4,7 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CoverGridCard, StateView } from '../../components/ui';
 import { getCategories, getContentPage } from '../../ipc/tauriBridge';
-import { useSettingsStore, useSourcesStore } from '../../state';
+import {
+    useParentalStore,
+    useSettingsStore,
+    useSourcesStore,
+} from '../../state';
 import type {
     CategoryRow,
     ContentRow,
@@ -40,6 +44,7 @@ export function CatalogGrid({
     const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
     const settings = useSettingsStore((s) => s.settings);
+    const parentalActive = useParentalStore((s) => s.status.active);
 
     const targetPlaylistId =
         explicitPlaylistId ?? activePlaylistId ?? playlists[0]?._id ?? null;
@@ -94,7 +99,14 @@ export function CatalogGrid({
             contentType: categoryContentType,
         })
             .then((rows) => {
-                if (!cancelled) setCategories(rows.filter((c) => !c.hidden));
+                if (cancelled) return;
+                const visible = rows.filter((c) => !c.hidden);
+                setCategories(visible);
+                setSelectedCategoryId((prev) =>
+                    prev !== undefined && !visible.some((c) => c.id === prev)
+                        ? undefined
+                        : prev
+                );
             })
             .catch(() => {
                 if (!cancelled) setCategories([]);
@@ -102,7 +114,7 @@ export function CatalogGrid({
         return () => {
             cancelled = true;
         };
-    }, [targetPlaylistId, categoryContentType]);
+    }, [targetPlaylistId, categoryContentType, parentalActive]);
 
     const loadFirstPage = useCallback(async () => {
         if (!targetPlaylistId) {
@@ -130,7 +142,7 @@ export function CatalogGrid({
         } finally {
             setLoading(false);
         }
-    }, [targetPlaylistId, itemContentType, selectedCategoryId, sortBy]);
+    }, [targetPlaylistId, itemContentType, selectedCategoryId, sortBy, parentalActive]);
 
     useEffect(() => {
         void loadFirstPage();

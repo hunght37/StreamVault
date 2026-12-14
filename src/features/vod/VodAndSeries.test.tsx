@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTauriInvokeDriver } from '../../ipc/tauriBridge';
 import {
     DEFAULT_SETTINGS,
+    useParentalStore,
     usePlayerStore,
     useSettingsStore,
     useSourcesStore,
@@ -329,6 +330,109 @@ describe('VOD & Series UI', () => {
 
         await waitFor(() => {
             expect(clearCalls).toHaveLength(1);
+        });
+    });
+
+    it('refetches categories and content when parental lock status changes and resets locked selection', async () => {
+        useParentalStore.setState({
+            status: {
+                enabled: true,
+                unlocked: false,
+                active: true,
+                hasPin: true,
+                relockMinutes: 15,
+            },
+        });
+
+        const lockedCategory: CategoryRow = {
+            id: 30,
+            playlistId: 'pl-xtream-1',
+            name: 'Locked Vault',
+            type: 'movies',
+            xtreamId: 30,
+            hidden: false,
+            locked: true,
+        };
+        const lockedMovie: ContentRow = {
+            id: 99,
+            categoryId: 30,
+            title: 'Restricted Feature',
+            xtreamId: 990,
+            type: 'movie',
+        };
+
+        setTauriInvokeDriver({
+            invoke: async <T,>(cmd: string, args?: Record<string, unknown>) => {
+                const isLocked = useParentalStore.getState().status.active;
+                if (cmd === 'get_categories') {
+                    return (
+                        isLocked
+                            ? MOCK_CATEGORIES
+                            : [...MOCK_CATEGORIES, lockedCategory]
+                    ) as T;
+                }
+                if (cmd === 'get_content_page') {
+                    const query = args?.query as { categoryId?: number };
+                    const pool = isLocked
+                        ? MOCK_MOVIES
+                        : [...MOCK_MOVIES, lockedMovie];
+                    const filtered = query?.categoryId
+                        ? pool.filter((m) => m.categoryId === query.categoryId)
+                        : pool;
+                    return {
+                        items: filtered,
+                        total: filtered.length,
+                        offset: 0,
+                        limit: 120,
+                    } as T;
+                }
+                return null as T;
+            },
+        });
+
+        render(<CatalogGrid catalogType="movie" />);
+
+        await waitFor(() => {
+            expect(screen.getByText('Synthetic Movie 1')).toBeInTheDocument();
+        });
+        expect(screen.queryByRole('button', { name: 'Locked Vault' })).not.toBeInTheDocument();
+
+        // Unlock parental lock -> Locked Vault appears and can be selected
+        act(() => {
+            useParentalStore.setState({
+                status: {
+                    enabled: true,
+                    unlocked: true,
+                    active: false,
+                    hasPin: true,
+                    relockMinutes: 15,
+                },
+            });
+        });
+
+        const lockedBtn = await screen.findByRole('button', { name: 'Locked Vault' });
+        fireEvent.click(lockedBtn);
+        expect(await screen.findByText('Restricted Feature')).toBeInTheDocument();
+
+        // Re-lock parental lock -> Locked Vault disappears, selectedCategoryId resets to All
+        act(() => {
+            useParentalStore.setState({
+                status: {
+                    enabled: true,
+                    unlocked: false,
+                    active: true,
+                    hasPin: true,
+                    relockMinutes: 15,
+                },
+            });
+        });
+
+        await waitFor(() => {
+            expect(
+                screen.queryByRole('button', { name: 'Locked Vault' })
+            ).not.toBeInTheDocument();
+            expect(screen.queryByText('Restricted Feature')).not.toBeInTheDocument();
+            expect(screen.getByText('Synthetic Movie 1')).toBeInTheDocument();
         });
     });
 });

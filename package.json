@@ -1,0 +1,58 @@
+{
+    "name": "streamvault",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "description": "StreamVault — Windows IPTV, EPG, VOD, Download, and Live DVR desktop application.",
+    "license": "MIT",
+    "engines": {
+        "node": ">=22.0.0"
+    },
+    "scripts": {
+        "dev": "vite",
+        "build": "vite build",
+        "preview": "vite preview",
+        "tauri": "tauri",
+        "typecheck": "tsc --noEmit",
+        "test": "vitest run",
+        "test:e2e": "playwright test",
+        "agents:validate": "node tools/skills/validate-agent-guidance.mjs",
+        "skills:validate": "node tools/skills/validate-repository-skills.mjs",
+        "skills:test": "node --test tools/skills/validate.test.mjs",
+        "i18n:validate": "node tools/i18n/check-parity.mjs",
+        "mpv:verify": "node tools/mpv/verify-windows-bundle.mjs --target-dir src-tauri/target/debug",
+        "mpv:verify:test": "node --test tools/mpv/verify-windows-bundle.test.mjs"
+    },
+    "dependencies": {
+        "@tanstack/react-virtual": "^3.13.6",
+        "@tauri-apps/api": "^2.4.0",
+        "@tauri-apps/plugin-dialog": "^2.2.0",
+        "i18next": "^25.0.0",
+        "lucide-react": "^0.511.0",
+        "react": "^19.1.0",
+        "react-dom": "^19.1.0",
+        "react-i18next": "^15.4.1",
+        "shaka-player": "^4.14.3",
+        "zustand": "^5.0.3"
+    },
+    "devDependencies": {
+        "@playwright/test": "^1.52.0",
+        "@tailwindcss/vite": "^4.1.4",
+        "@tauri-apps/cli": "^2.4.0",
+        "@testing-library/jest-dom": "^6.6.3",
+        "@testing-library/react": "^16.3.0",
+        "@types/node": "^22.14.0",
+        "@types/react": "^19.1.2",
+        "@types/react-dom": "^19.1.2",
+        "@vitejs/plugin-react": "^4.4.1",
+        "github-slugger": "2.0.0",
+        "jsdom": "^26.1.0",
+        "marked": "^15.0.8",
+        "parse-srcset": "1.0.2",
+        "parse5": "8.0.1",
+        "tailwindcss": "^4.1.4",
+        "typescript": "^5.8.3",
+        "vite": "^6.3.2",
+        "vitest": "^3.1.2"
+    }
+}

@@ -1,0 +1,81 @@
+[workspace]
+members = [
+    ".",
+    "crates/sv-core",
+    "crates/sv-db",
+    "crates/sv-parsers",
+    "crates/sv-portals",
+    "crates/sv-mpv",
+    "crates/sv-media",
+    "crates/sv-remote",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+rusqlite = { version = "0.33", features = ["bundled"] }
+quick-xml = "0.37"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+raw-window-handle = "0.6"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_OpenGL",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+axum = "0.8"
+tower-http = { version = "0.6", features = ["cors"] }
+sha2 = "0.10"
+hex = "0.4"
+flate2 = "1"
+xz2 = "0.1"
+url = "2"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+unicode-normalization = "0.1"
+pbkdf2 = "0.12"
+hmac = "0.12"
+base64 = "0.22"
+rand = "0.8"
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[package]
+name = "streamvault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "StreamVault Windows IPTV, EPG, VOD, Download, and Live DVR desktop application"
+
+[lib]
+name = "streamvault_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+sv-core = { path = "crates/sv-core" }
+sv-db = { path = "crates/sv-db" }
+sv-parsers = { path = "crates/sv-parsers" }
+sv-portals = { path = "crates/sv-portals" }
+sv-mpv = { path = "crates/sv-mpv" }
+sv-media = { path = "crates/sv-media" }
+sv-remote = { path = "crates/sv-remote" }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

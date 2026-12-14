@@ -1,0 +1,18 @@
+[package]
+name = "sv-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sv-core = { path = "../sv-core" }
+sv-db = { path = "../sv-db" }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+chrono = { workspace = true }
+url = { workspace = true }

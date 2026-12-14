@@ -1,0 +1,21 @@
+{
+    "schemaVersion": 1,
+    "notes": "Optional release bundling pins for N_m3u8DL-RE.exe and ffmpeg.exe. At runtime StreamVault uses Hybrid Locator (Settings -> sidecar/resource dir -> Windows PATH).",
+    "tools": {
+        "N_m3u8DL-RE": {
+            "repository": "nilaoda/N_m3u8DL-RE",
+            "version": "v0.3.0-beta",
+            "assetName": "N_m3u8DL-RE_v0.3.0-beta_win-x64_20241203.zip",
+            "url": "https://github.com/nilaoda/N_m3u8DL-RE/releases/download/v0.3.0-beta/N_m3u8DL-RE_v0.3.0-beta_win-x64_20241203.zip",
+            "binaryName": "N_m3u8DL-RE.exe",
+            "tauriExternalBinName": "N_m3u8DL-RE-x86_64-pc-windows-msvc.exe"
+        },
+        "ffmpeg": {
+            "repository": "BtbN/FFmpeg-Builds",
+            "version": "latest-lgpl-win64",
+            "binaryName": "ffmpeg.exe",
+            "tauriExternalBinName": "ffmpeg-x86_64-pc-windows-msvc.exe",
+            "devPathHint": "Discovered from Windows PATH at runtime when not bundled as sidecar"
+        }
+    }
+}

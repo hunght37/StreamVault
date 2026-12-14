@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTauriInvokeDriver } from '../../ipc/tauriBridge';
-import { DEFAULT_SETTINGS, useSettingsStore } from '../../state';
-import type { EpgProgram } from '../../types';
+import { DEFAULT_SETTINGS, useSettingsStore, useSourcesStore } from '../../state';
+import type { EpgProgram, Playlist } from '../../types';
 import type { LiveChannelItem } from '../live/types';
 import { EpgPage } from './EpgPage';
 import { clampEpgOffsetMinutes, formatEpgClock, resolveProgramRangeSecs } from './epgUtils';
@@ -212,6 +212,82 @@ describe('EPG views & ProgramDetailDialog', () => {
                     }),
                 })
             );
+        });
+    });
+
+    it('stabilizes get_epg_programs fetches with active playlist channels without infinite re-renders and refreshes after XMLTV import', async () => {
+        const activePlaylist: Playlist = {
+            _id: 'pl-epg-active',
+            title: 'Active EPG Source',
+            type: 'm3u-text',
+            importDate: '2026-01-01T00:00:00Z',
+            lastUsage: '2026-01-01T00:00:00Z',
+            count: 2,
+            autoRefresh: false,
+            items: [
+                {
+                    id: 'ch-1',
+                    url: 'http://mock-stream.local/1.ts',
+                    name: 'Channel One',
+                    group: { title: 'News' },
+                    tvg: { id: 'ch1.epg', name: 'Channel One', url: '', logo: '', rec: '' },
+                    http: { referrer: '', 'user-agent': '', origin: '' },
+                    radio: 'false',
+                },
+                {
+                    id: 'ch-2',
+                    url: 'http://mock-stream.local/2.ts',
+                    name: 'Channel Two',
+                    group: { title: 'Sports' },
+                    tvg: { id: 'ch2.epg', name: 'Channel Two', url: '', logo: '', rec: '' },
+                    http: { referrer: '', 'user-agent': '', origin: '' },
+                    radio: 'false',
+                },
+            ],
+        };
+        useSourcesStore.setState({
+            playlists: [activePlaylist],
+            activePlaylistId: activePlaylist._id,
+        });
+
+        let programFetchCount = 0;
+        const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'get_epg_programs') {
+                programFetchCount += 1;
+                if (args?.channelId === 'ch1.epg') {
+                    return samplePrograms;
+                }
+                return [];
+            }
+            if (cmd === 'import_xmltv') {
+                return { totalChannels: 2, totalPrograms: 4 };
+            }
+            return null;
+        });
+
+        setTauriInvokeDriver({
+            invoke: invokeMock as <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>,
+        });
+
+        render(<EpgPage />);
+
+        await waitFor(() => {
+            expect(screen.getByText('Evening Headlines')).toBeInTheDocument();
+        });
+
+        // Give React a couple ticks to prove no infinite loop is spinning
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(programFetchCount).toBe(2);
+
+        // Toggling "Only with EPG" must not re-fetch programs
+        fireEvent.click(screen.getByLabelText('Only with EPG'));
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(programFetchCount).toBe(2);
+
+        // XMLTV import increments reload token and triggers one clean refresh
+        fireEvent.click(screen.getByRole('button', { name: 'EPG import' }));
+        await waitFor(() => {
+            expect(programFetchCount).toBe(4);
         });
     });
 });

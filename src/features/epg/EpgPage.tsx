@@ -53,6 +53,7 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
     >({});
     const [dayOffset, setDayOffset] = useState(0);
     const [anchorSecs, setAnchorSecs] = useState<number | undefined>(undefined);
+    const [epgReloadToken, setEpgReloadToken] = useState(0);
     const [mappingTarget, setMappingTarget] = useState<LiveChannelItem | null>(null);
     const [detailState, setDetailState] = useState<{
         channel: LiveChannelItem;
@@ -74,21 +75,23 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
         return [];
     }, [providedChannels, activePlaylist]);
 
-    const filteredChannels = useMemo(() => {
+    const matchingChannels = useMemo(() => {
         const needle = channelFilter.trim().toLowerCase();
-        return channels.filter((ch) => {
-            if (onlyWithEpg) {
-                const key = ch.epgChannelId || ch.name;
-                if ((programsByChannel[key]?.length ?? 0) === 0) {
-                    return false;
-                }
-            }
-            if (needle && !ch.name.toLowerCase().includes(needle)) {
-                return false;
-            }
-            return true;
+        if (!needle) {
+            return channels;
+        }
+        return channels.filter((ch) => ch.name.toLowerCase().includes(needle));
+    }, [channels, channelFilter]);
+
+    const filteredChannels = useMemo(() => {
+        if (!onlyWithEpg) {
+            return matchingChannels;
+        }
+        return matchingChannels.filter((ch) => {
+            const key = ch.epgChannelId || ch.name;
+            return (programsByChannel[key]?.length ?? 0) > 0;
         });
-    }, [channels, channelFilter, onlyWithEpg, programsByChannel]);
+    }, [matchingChannels, onlyWithEpg, programsByChannel]);
 
     useEffect(() => {
         if (!selectedChannel && filteredChannels.length > 0) {
@@ -98,13 +101,19 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
 
     useEffect(() => {
         let cancelled = false;
-        const targets = filteredChannels.slice(0, 40);
-        if (targets.length === 0) {
+        const uniqueKeys = Array.from(
+            new Set(
+                matchingChannels
+                    .slice(0, 40)
+                    .map((ch) => ch.epgChannelId || ch.name)
+                    .filter(Boolean)
+            )
+        );
+        if (uniqueKeys.length === 0) {
             return;
         }
         void Promise.all(
-            targets.map(async (ch) => {
-                const key = ch.epgChannelId || ch.name;
+            uniqueKeys.map(async (key) => {
                 const progs = await getEpgPrograms({ channelId: key, limit: 200 }).catch(
                     () => []
                 );
@@ -115,17 +124,31 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
                 return;
             }
             setProgramsByChannel((prev) => {
+                let changed = false;
                 const next = { ...prev };
                 for (const [k, v] of entries) {
-                    next[k] = v;
+                    const existing = prev[k];
+                    const same =
+                        existing !== undefined &&
+                        existing.length === v.length &&
+                        existing.every(
+                            (item, idx) =>
+                                item.start === v[idx].start &&
+                                item.stop === v[idx].stop &&
+                                item.title === v[idx].title
+                        );
+                    if (!same) {
+                        next[k] = v;
+                        changed = true;
+                    }
                 }
-                return next;
+                return changed ? next : prev;
             });
         });
         return () => {
             cancelled = true;
         };
-    }, [filteredChannels]);
+    }, [matchingChannels, epgReloadToken]);
 
     useEffect(() => {
         if (!importingOpId) {
@@ -160,6 +183,7 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
         setImportProgressText(t('LOADING'));
         try {
             const res = await importXmltv(trimmed, opId);
+            setEpgReloadToken((n) => n + 1);
             pushToast({
                 message: `${res.totalChannels} / ${res.totalPrograms}`,
                 variant: 'success',
@@ -343,6 +367,8 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
                                 }));
                             }
                         );
+                    } else {
+                        setEpgReloadToken((n) => n + 1);
                     }
                 }}
             />

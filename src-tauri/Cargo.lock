@@ -3346,6 +3346,7 @@ dependencies = [
  "chrono",
  "hex",
  "reqwest 0.12.28",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3354,6 +3355,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "url",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3389,16 +3391,23 @@ dependencies = [
 name = "sv-portals"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "hex",
+ "rand 0.8.8",
  "reqwest 0.12.28",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sv-core",
  "sv-db",
  "sv-parsers",
  "thiserror 2.0.21",
  "tokio",
+ "unicode-normalization",
  "url",
 ]
 

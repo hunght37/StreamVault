@@ -4,6 +4,7 @@ import type {
     ActiveVideoEngine,
     ExternalPlayerSessionInfo,
     MpvSessionSnapshot,
+    PlaybackTarget,
 } from '../types';
 
 export interface MultiviewSlotState {
@@ -21,6 +22,10 @@ interface PlayerState {
     hwndHiddenCount: number;
     multiviewSlots: MultiviewSlotState[];
     activeAudioSlot: number | null;
+    playbackTarget: PlaybackTarget | null;
+    playerOpen: boolean;
+    requestPlayback: (target: PlaybackTarget) => void;
+    closePlayback: () => void;
     setActiveSession: (
         engine: ActiveVideoEngine,
         sessionId: string | null,
@@ -42,6 +47,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     hwndHiddenCount: 0,
     multiviewSlots: [],
     activeAudioSlot: null,
+    playbackTarget: null,
+    playerOpen: false,
+
+    requestPlayback: (target: PlaybackTarget) => {
+        set({ playbackTarget: target, playerOpen: true });
+    },
+
+    closePlayback: () => {
+        set({ playbackTarget: null, playerOpen: false });
+    },
 
     setActiveSession: (engine, sessionId, snapshot = null) => {
         set({

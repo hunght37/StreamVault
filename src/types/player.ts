@@ -159,3 +159,24 @@ export interface ExternalPlayerSessionInfo {
 }
 
 export type ActiveVideoEngine = 'native-hwnd' | 'wgl-offscreen' | 'shaka-web';
+
+export interface PlaybackTarget {
+    streamUrl: string;
+    title: string;
+    headers?: Record<string, string>;
+    userAgent?: string;
+    referer?: string;
+    origin?: string;
+    drm?: import('./channel').ChannelDrm;
+    isLive?: boolean;
+    startTimeSeconds?: number;
+    playlistId?: string;
+    contentId?: number;
+    xtreamId?: number;
+    contentType?: 'live' | 'vod' | 'episode' | 'catchup' | 'recording' | 'download';
+    posterUrl?: string;
+    epgChannelId?: string;
+    seriesId?: number;
+    seasonNumber?: number;
+    episodeNumber?: number;
+}

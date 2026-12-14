@@ -3,14 +3,27 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CoverGridCard, StateView } from '../../components/ui';
 import { listContinueWatching } from '../../ipc/tauriBridge';
-import { usePlayerStore, useSettingsStore, useSourcesStore } from '../../state';
+import {
+    useParentalStore,
+    usePlayerStore,
+    useSettingsStore,
+    useSourcesStore,
+    useToastStore,
+} from '../../state';
 import type { ContinueWatchingItem } from '../../types';
+import {
+    resolveCollectionPlayback,
+    resolveCollectionPlaybackSync,
+} from './resolveCollectionPlayback';
 
 export function WatchedTab() {
     const { t } = useTranslation();
     const settings = useSettingsStore((s) => s.settings);
+    const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
+    const parentalActive = useParentalStore((s) => Boolean(s.status?.active));
     const requestPlayback = usePlayerStore((s) => s.requestPlayback);
+    const pushToast = useToastStore((s) => s.pushToast);
 
     const [items, setItems] = useState<ContinueWatchingItem[]>([]);
     const [loading, setLoading] = useState(true);
@@ -33,7 +46,71 @@ export function WatchedTab() {
         } finally {
             setLoading(false);
         }
-    }, [scopePlaylistId]);
+    }, [scopePlaylistId, parentalActive]);
+
+    const handlePlay = async (item: ContinueWatchingItem) => {
+        const title = item.title ?? `Item #${item.contentXtreamId}`;
+        const contentType = item.contentType === 'episode' ? 'episode' : 'vod';
+        const source = {
+            playlistId: item.playlistId,
+            title,
+            contentType,
+            xtreamId: item.contentXtreamId,
+            contentId: item.contentId,
+        } as const;
+        const dispatchPlayback = (resolved: {
+            streamUrl: string;
+            headers?: Record<string, string>;
+            drm?: import('../../types').ChannelDrm;
+        }) => {
+            requestPlayback({
+                streamUrl: resolved.streamUrl,
+                title,
+                headers: resolved.headers,
+                drm: resolved.drm,
+                isLive: false,
+                startTimeSeconds: item.positionSeconds,
+                playlistId: item.playlistId,
+                contentId: item.contentId,
+                xtreamId: item.contentXtreamId,
+                contentType,
+                posterUrl: item.posterUrl,
+                seriesId: item.seriesXtreamId,
+                seasonNumber: item.seasonNumber,
+                episodeNumber: item.episodeNumber,
+            });
+        };
+
+        const syncResolved = resolveCollectionPlaybackSync(
+            source,
+            playlists,
+            settings.streamFormat
+        );
+        if (syncResolved?.streamUrl) {
+            dispatchPlayback(syncResolved);
+            return;
+        }
+        try {
+            const resolved = await resolveCollectionPlayback(
+                source,
+                playlists,
+                settings.streamFormat
+            );
+            if (!resolved?.streamUrl) {
+                pushToast({
+                    message: t('EMBEDDED_MPV.PLAYER.PLAYBACK_FAILED'),
+                    variant: 'danger',
+                });
+                return;
+            }
+            dispatchPlayback(resolved);
+        } catch (err) {
+            pushToast({
+                message: err instanceof Error ? err.message : String(err),
+                variant: 'danger',
+            });
+        }
+    };
 
     useEffect(() => {
         void load();
@@ -95,23 +172,7 @@ export function WatchedTab() {
                         coverSize={settings.coverSize}
                         showTitle={settings.showCoverTitles}
                         progressPercent={percent}
-                        onClick={() =>
-                            requestPlayback({
-                                streamUrl: '',
-                                title: item.title ?? `Item #${item.contentXtreamId}`,
-                                isLive: false,
-                                startTimeSeconds: item.positionSeconds,
-                                playlistId: item.playlistId,
-                                contentId: item.contentId,
-                                xtreamId: item.contentXtreamId,
-                                contentType:
-                                    item.contentType === 'episode' ? 'episode' : 'vod',
-                                posterUrl: item.posterUrl,
-                                seriesId: item.seriesXtreamId,
-                                seasonNumber: item.seasonNumber,
-                                episodeNumber: item.episodeNumber,
-                            })
-                        }
+                        onClick={() => void handlePlay(item)}
                     />
                 );
             })}

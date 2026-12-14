@@ -23,7 +23,10 @@ export interface WglCanvasStageProps {
     muted?: boolean;
     compact?: boolean;
     isFullscreen?: boolean;
+    showVolumeSlider?: boolean;
     onToggleFullscreen?: () => void;
+    onOpenChannelDrawer?: () => void;
+    onPlaybackError?: (message: string) => void;
     onSessionReady?: (sessionId: string) => void;
     onSessionDispose?: (sessionId: string) => void;
     onClose?: () => void;
@@ -44,7 +47,10 @@ export function WglCanvasStage({
     muted: forcedMuted,
     compact = false,
     isFullscreen = false,
+    showVolumeSlider,
     onToggleFullscreen,
+    onOpenChannelDrawer,
+    onPlaybackError,
     onSessionReady,
     onSessionDispose,
     onClose,
@@ -75,6 +81,12 @@ export function WglCanvasStage({
         },
         onSessionDispose,
     });
+
+    useEffect(() => {
+        if (error) {
+            onPlaybackError?.(error);
+        }
+    }, [error, onPlaybackError]);
 
     useEffect(() => {
         if (!sessionId || forcedMuted === undefined) return;
@@ -201,12 +213,15 @@ export function WglCanvasStage({
                         durationSeconds={snapshot?.durationSeconds ?? 0}
                         isFullscreen={isFullscreen}
                         openPanel={openPanel}
-                        showVolumeSlider={false}
+                        showVolumeSlider={
+                            showVolumeSlider ?? multiviewSlot === undefined
+                        }
                         onTogglePanel={(p) =>
                             setOpenPanel((cur) => (cur === p ? null : p))
                         }
                         onCommand={sendCmd}
                         onToggleFullscreen={onToggleFullscreen}
+                        onOpenChannelDrawer={onOpenChannelDrawer}
                         onClose={onClose}
                     />
                 </div>

@@ -12,7 +12,7 @@ use tokio::sync::Notify;
 
 use crate::download_worker::MediaToolSettings;
 pub use crate::dvr_capture::{DvrStartManualRequest, DvrStatusEvent};
-use crate::dvr_capture::{enrich_programs_json, execute_capture};
+use crate::dvr_capture::{enrich_programs_json, execute_capture, validate_dvr_stream_url};
 use crate::file_reservation::reserve_recording_path;
 use crate::reqwest_transfer::TransferCancelSignal;
 
@@ -124,7 +124,15 @@ impl DvrManager {
             .await
             .map_err(|e| AppError::database(e.to_string()))?;
 
-        self.spawn_capture_task(inserted.clone(), req.stream_url, req.headers, req.drm, file_path, policy);
+        self.spawn_capture_task(
+            inserted.clone(),
+            req.stream_url,
+            req.fallback_stream_url,
+            req.headers,
+            req.drm,
+            file_path,
+            policy,
+        );
         Ok(inserted)
     }
 
@@ -158,7 +166,7 @@ impl DvrManager {
             .map_err(|e| AppError::database(e.to_string()))?;
 
         let policy = self.current_policy();
-        self.spawn_capture_task(row, stream_url, headers, drm, file_path.clone(), policy);
+        self.spawn_capture_task(row, stream_url, None, headers, drm, file_path.clone(), policy);
         Ok(file_path)
     }
 
@@ -208,10 +216,12 @@ impl DvrManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn spawn_capture_task(
         self: &Arc<Self>,
         row: RecordingItem,
         stream_url: String,
+        fallback_stream_url: Option<String>,
         headers: Option<BTreeMap<String, String>>,
         drm: Option<ChannelDrm>,
         output_path: PathBuf,
@@ -229,7 +239,39 @@ impl DvrManager {
         let mgr = Arc::clone(self);
         tokio::spawn(async move {
             let tools = mgr.tools.read().map(|g| g.clone()).unwrap_or_default();
-            let result = execute_capture(&stream_url, headers, drm, &output_path, &tools, policy, &cancel).await;
+            let mut result = execute_capture(
+                &stream_url,
+                headers.clone(),
+                drm.clone(),
+                &output_path,
+                &tools,
+                policy,
+                &cancel,
+            )
+            .await;
+
+            let primary_failed = match &result {
+                Ok(produced) => std::fs::metadata(produced).map(|m| m.len()).unwrap_or(0) == 0,
+                Err(AppError::Cancelled { .. }) => false,
+                Err(_) => !cancel.is_cancelled(),
+            };
+            if primary_failed {
+                if let Some(fb) = fallback_stream_url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    result = match validate_dvr_stream_url(fb, &policy) {
+                        Ok(_) => {
+                            let _ = std::fs::remove_file(&output_path);
+                            execute_capture(fb, headers, drm, &output_path, &tools, policy, &cancel)
+                                .await
+                        }
+                        Err(err) => Err(err),
+                    };
+                }
+            }
+
             let ended_at = Utc::now().to_rfc3339();
             let programs_json = enrich_programs_json(&mgr.db, &row, &ended_at).await;
             let (final_status, final_path, bytes, err_msg) = classify_outcome(result, output_path);

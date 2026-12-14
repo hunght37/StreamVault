@@ -12,12 +12,17 @@ import {
     listRecentlyViewed,
 } from '../../ipc/tauriBridge';
 import {
+    useParentalStore,
     usePlayerStore,
     useSettingsStore,
     useSourcesStore,
     useToastStore,
 } from '../../state';
 import type { RecentlyViewedRow } from '../../types';
+import {
+    resolveCollectionPlayback,
+    resolveCollectionPlaybackSync,
+} from './resolveCollectionPlayback';
 import { WatchedTab } from './WatchedTab';
 
 type RecentTab = 'recent' | 'watched';
@@ -25,7 +30,9 @@ type RecentTab = 'recent' | 'watched';
 export function RecentlyViewedPage() {
     const { t } = useTranslation();
     const settings = useSettingsStore((s) => s.settings);
+    const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
+    const parentalActive = useParentalStore((s) => Boolean(s.status?.active));
     const requestPlayback = usePlayerStore((s) => s.requestPlayback);
     const pushToast = useToastStore((s) => s.pushToast);
 
@@ -51,13 +58,77 @@ export function RecentlyViewedPage() {
         } finally {
             setLoading(false);
         }
-    }, [scopePlaylistId]);
+    }, [scopePlaylistId, parentalActive]);
 
     useEffect(() => {
         if (tab === 'recent') {
             void loadRecent();
         }
     }, [tab, loadRecent]);
+
+    const handlePlay = async (item: RecentlyViewedRow) => {
+        const isLive = item.type === 'live';
+        const contentType = isLive
+            ? 'live'
+            : item.type === 'series'
+              ? 'episode'
+              : 'vod';
+        const source = {
+            playlistId: item.playlistId,
+            title: item.title,
+            contentType,
+            xtreamId: item.xtreamId,
+            contentId: item.id,
+        } as const;
+        const dispatchPlayback = (resolved: {
+            streamUrl: string;
+            headers?: Record<string, string>;
+            drm?: import('../../types').ChannelDrm;
+        }) => {
+            requestPlayback({
+                streamUrl: resolved.streamUrl,
+                title: item.title,
+                headers: resolved.headers,
+                drm: resolved.drm,
+                isLive,
+                playlistId: item.playlistId,
+                contentId: item.id,
+                xtreamId: item.xtreamId,
+                contentType,
+                posterUrl: item.posterUrl,
+            });
+        };
+
+        const syncResolved = resolveCollectionPlaybackSync(
+            source,
+            playlists,
+            settings.streamFormat
+        );
+        if (syncResolved?.streamUrl) {
+            dispatchPlayback(syncResolved);
+            return;
+        }
+        try {
+            const resolved = await resolveCollectionPlayback(
+                source,
+                playlists,
+                settings.streamFormat
+            );
+            if (!resolved?.streamUrl) {
+                pushToast({
+                    message: t('EMBEDDED_MPV.PLAYER.PLAYBACK_FAILED'),
+                    variant: 'danger',
+                });
+                return;
+            }
+            dispatchPlayback(resolved);
+        } catch (err) {
+            pushToast({
+                message: err instanceof Error ? err.message : String(err),
+                variant: 'danger',
+            });
+        }
+    };
 
     const handleClear = async () => {
         try {
@@ -129,35 +200,17 @@ export function RecentlyViewedPage() {
                 />
             ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
-                    {items.map((item) => {
-                        const isLive = item.type === 'live';
-                        return (
-                            <CoverGridCard
-                                key={`${item.playlistId}-${item.id}`}
-                                title={item.title}
-                                subtitle={`${item.playlistName} · ${item.type}`}
-                                posterUrl={item.posterUrl}
-                                coverSize={settings.coverSize}
-                                showTitle={settings.showCoverTitles}
-                                onClick={() =>
-                                    requestPlayback({
-                                        streamUrl: '',
-                                        title: item.title,
-                                        isLive,
-                                        playlistId: item.playlistId,
-                                        contentId: item.id,
-                                        xtreamId: item.xtreamId,
-                                        contentType: isLive
-                                            ? 'live'
-                                            : item.type === 'series'
-                                              ? 'episode'
-                                              : 'vod',
-                                        posterUrl: item.posterUrl,
-                                    })
-                                }
-                            />
-                        );
-                    })}
+                    {items.map((item) => (
+                        <CoverGridCard
+                            key={`${item.playlistId}-${item.id}`}
+                            title={item.title}
+                            subtitle={`${item.playlistName} · ${item.type}`}
+                            posterUrl={item.posterUrl}
+                            coverSize={settings.coverSize}
+                            showTitle={settings.showCoverTitles}
+                            onClick={() => void handlePlay(item)}
+                        />
+                    ))}
                 </div>
             )}
         </section>

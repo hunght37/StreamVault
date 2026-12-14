@@ -86,8 +86,10 @@ pub fn build_stalker_identity_headers_and_params(
     headers.insert("Connection".to_string(), "keep-alive".to_string());
     headers.insert("Accept-Language".to_string(), "en-US,en;q=0.9".to_string());
 
-    if let Some(sn) = &effective_serial {
-        headers.insert("SN".to_string(), sn.clone());
+    if is_profile {
+        if let Some(sn) = &effective_serial {
+            headers.insert("SN".to_string(), sn.clone());
+        }
     }
     if let Some(tok) = token.map(str::trim).filter(|s| !s.is_empty()) {
         headers.insert("Authorization".to_string(), format!("Bearer {tok}"));

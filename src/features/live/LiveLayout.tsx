@@ -1,15 +1,18 @@
 import { CalendarDays, LayoutList, Radio, Tv } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, StateView } from '../../components/ui';
+import { remoteUpdateStatus } from '../../ipc/tauriBridge';
 import {
     useNavigationStore,
+    usePlayerStore,
     useSettingsStore,
     useSourcesStore,
 } from '../../state';
-import type { Playlist } from '../../types';
+import type { Playlist, RemoteCommand, RemotePortal } from '../../types';
 import { foldSearchText } from '../../utils';
 import { EpgMappingDialog } from '../epg/EpgMappingDialog';
+import { formatEpgClock, resolveProgramRangeSecs } from '../epg/epgUtils';
 import { CategoryManagementDialog } from '../sources/CategoryManagementDialog';
 import { ChannelContextMenu } from './ChannelContextMenu';
 import {
@@ -22,26 +25,46 @@ import { buildChannelKey, type LiveChannelItem } from './types';
 import { useLiveChannels } from './useLiveChannels';
 import { VirtualizedChannelList } from './VirtualizedChannelList';
 
+function toRemotePortal(playlistType?: Playlist['type']): RemotePortal {
+    if (playlistType === 'xtream') return 'xtream';
+    if (playlistType === 'stalker') return 'stalker';
+    if (
+        playlistType === 'm3u-file' ||
+        playlistType === 'm3u-text' ||
+        playlistType === 'm3u-url'
+    ) {
+        return 'm3u';
+    }
+    return 'unknown';
+}
+
 export interface LiveLayoutProps {
     channelsOverride?: LiveChannelItem[];
     activeChannelId?: string | null;
+    selectedChannelParam?: string | null;
     playerSlot?: ReactNode;
     onPlayChannel?: (channel: LiveChannelItem) => void;
     onSelectChannel?: (channel: LiveChannelItem) => void;
+    onChannelParamConsumed?: () => void;
 }
 
 export function LiveLayout({
     channelsOverride,
     activeChannelId: controlledActiveId,
+    selectedChannelParam,
     playerSlot,
     onPlayChannel,
     onSelectChannel,
+    onChannelParamConsumed,
 }: LiveLayoutProps) {
     const { t } = useTranslation();
     const settings = useSettingsStore((s) => s.settings);
     const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
     const navigate = useNavigationStore((s) => s.navigate);
+    const activeSessionId = usePlayerStore((s) => s.activeSessionId);
+    const snapshot = usePlayerStore((s) => s.snapshot);
+    const playerOpen = usePlayerStore((s) => s.playerOpen);
 
     const activePlaylist: Playlist | null = useMemo(
         () => playlists.find((p) => p._id === activePlaylistId) ?? playlists[0] ?? null,
@@ -62,6 +85,7 @@ export function LiveLayout({
         favoriteIds,
         nowPlayingMap,
         recordingKeys,
+        refreshChannels,
         handleToggleFavorite,
         handleToggleRecord,
     } = useLiveChannels(activePlaylist, settings.epgEnabled, channelsOverride);
@@ -82,6 +106,17 @@ export function LiveLayout({
             count,
         }));
     }, [allChannels, radioOnly]);
+
+    useEffect(() => {
+        if (
+            !loadingChannels &&
+            selectedCategoryId !== ALL_CATEGORIES_ID &&
+            selectedCategoryId !== FAVORITES_CATEGORY_ID &&
+            !categoryEntries.some((c) => c.id === selectedCategoryId)
+        ) {
+            setSelectedCategoryId(ALL_CATEGORIES_ID);
+        }
+    }, [loadingChannels, selectedCategoryId, categoryEntries]);
 
     const filteredChannels = useMemo(() => {
         const foldedNeedle = foldSearchText(searchTerm.trim());
@@ -110,6 +145,116 @@ export function LiveLayout({
         () => allChannels.find((c) => c.id === activeChannelId) ?? null,
         [allChannels, activeChannelId]
     );
+
+    const handledParamRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!selectedChannelParam) {
+            handledParamRef.current = null;
+            return;
+        }
+        if (
+            handledParamRef.current === selectedChannelParam ||
+            allChannels.length === 0
+        ) {
+            return;
+        }
+        const match = allChannels.find(
+            (ch) =>
+                ch.id === selectedChannelParam ||
+                String(ch.xtreamId ?? '') === selectedChannelParam ||
+                String(ch.contentId ?? '') === selectedChannelParam
+        );
+        if (match) {
+            handledParamRef.current = selectedChannelParam;
+            setInternalActiveId(match.id);
+            onSelectChannel?.(match);
+            onPlayChannel?.(match);
+            onChannelParamConsumed?.();
+        }
+    }, [
+        selectedChannelParam,
+        allChannels,
+        onSelectChannel,
+        onPlayChannel,
+        onChannelParamConsumed,
+    ]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') {
+            return;
+        }
+        const handleRemoteCommand = (event: Event) => {
+            const cmd = (event as CustomEvent<RemoteCommand>).detail;
+            if (!cmd) {
+                return;
+            }
+            const pool = filteredChannels.length > 0 ? filteredChannels : allChannels;
+            if (pool.length === 0) {
+                return;
+            }
+            const curIdx = pool.findIndex((c) => c.id === activeChannelId);
+            let target: LiveChannelItem | undefined;
+            if (cmd.type === 'channel-up') {
+                const nextIdx = curIdx < 0 ? 0 : (curIdx + 1) % pool.length;
+                target = pool[nextIdx];
+            } else if (cmd.type === 'channel-down') {
+                const nextIdx =
+                    curIdx <= 0 ? pool.length - 1 : (curIdx - 1) % pool.length;
+                target = pool[nextIdx];
+            } else if (cmd.type === 'channel-select-number') {
+                target =
+                    pool.find((c) => c.channelNumber === cmd.number) ??
+                    allChannels.find((c) => c.channelNumber === cmd.number) ??
+                    pool[cmd.number - 1];
+            }
+            if (target) {
+                setInternalActiveId(target.id);
+                onSelectChannel?.(target);
+                onPlayChannel?.(target);
+            }
+        };
+        window.addEventListener('sv:remote-command', handleRemoteCommand);
+        return () =>
+            window.removeEventListener('sv:remote-command', handleRemoteCommand);
+    }, [filteredChannels, allChannels, activeChannelId, onSelectChannel, onPlayChannel]);
+
+    useEffect(() => {
+        const portal = toRemotePortal(activePlaylist?.type);
+        if (!activeChannel) {
+            void remoteUpdateStatus({ portal, isLiveView: false }).catch(() => {});
+            return;
+        }
+        const epgKey = activeChannel.epgChannelId || activeChannel.name;
+        const currentProg = nowPlayingMap[epgKey]?.current;
+        const range = currentProg
+            ? resolveProgramRangeSecs(currentProg, settings.epgOffsetMinutes)
+            : null;
+        const epgStart = range ? formatEpgClock(range.startSecs) : undefined;
+        const epgEnd = range ? formatEpgClock(range.stopSecs) : undefined;
+        void remoteUpdateStatus({
+            portal,
+            isLiveView: true,
+            channelName: activeChannel.name,
+            channelNumber: activeChannel.channelNumber,
+            epgTitle: currentProg?.title,
+            epgStart,
+            epgEnd,
+            epgTimeRange:
+                epgStart && epgEnd ? `${epgStart} - ${epgEnd}` : undefined,
+            supportsVolume: Boolean(playerOpen && activeSessionId),
+            volume: snapshot?.volume,
+            muted: snapshot?.muted,
+        }).catch(() => {});
+    }, [
+        activePlaylist?.type,
+        activeChannel,
+        nowPlayingMap,
+        settings.epgOffsetMinutes,
+        playerOpen,
+        activeSessionId,
+        snapshot?.volume,
+        snapshot?.muted,
+    ]);
 
     return (
         <div className="h-full flex min-h-0 overflow-hidden">
@@ -142,14 +287,14 @@ export function LiveLayout({
                         leftIcon={<Radio className="w-3.5 h-3.5" />}
                         onClick={() => setRadioOnly((v) => !v)}
                     >
-                        Radio
+                        {t('CHANNELS.RADIO')}
                     </Button>
 
                     <Button
                         variant={compactRows ? 'primary' : 'secondary'}
                         size="icon"
                         aria-pressed={compactRows}
-                        aria-label="Toggle compact rows"
+                        aria-label={t('CHANNELS.TOGGLE_COMPACT_ROWS')}
                         onClick={() => setCompactRows((v) => !v)}
                     >
                         <LayoutList className="w-4 h-4" />
@@ -207,7 +352,12 @@ export function LiveLayout({
                 )}
             </section>
 
-            <aside className="hidden lg:flex w-[420px] shrink-0 h-full flex-col bg-[var(--app-shell-bg)]">
+            <aside
+                className={[
+                    playerSlot ? 'flex' : 'hidden min-[960px]:flex',
+                    'w-[340px] xl:w-[420px] shrink-0 h-full flex-col bg-[var(--app-shell-bg)]',
+                ].join(' ')}
+            >
                 {playerSlot ? (
                     playerSlot
                 ) : activeChannel ? (
@@ -243,6 +393,7 @@ export function LiveLayout({
                 open={manageGroupsOpen}
                 playlist={activePlaylist}
                 onClose={() => setManageGroupsOpen(false)}
+                onUpdated={refreshChannels}
             />
 
             <EpgMappingDialog

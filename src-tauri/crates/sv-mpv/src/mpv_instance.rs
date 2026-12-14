@@ -15,7 +15,7 @@ use crate::ffi::{
 };
 use crate::mpv_events::{observe_standard_properties, run_event_loop, HandlePtr};
 use crate::options::{
-    build_session_init_options, build_tls_options, merge_and_format_http_headers,
+    build_session_init_options_with_reconnect, build_tls_options, merge_and_format_http_headers,
     resolve_cacert_path,
 };
 use crate::power_save::PowerSaveGuard;
@@ -30,6 +30,7 @@ pub struct MpvCore {
     power_save: Option<Arc<PowerSaveGuard>>,
     cacert_path: Option<PathBuf>,
     trusted_hosts: Vec<String>,
+    auto_reconnect: bool,
     stop_flag: Arc<AtomicBool>,
     event_thread: Option<JoinHandle<()>>,
 }
@@ -91,10 +92,11 @@ impl MpvCore {
         }
 
         let cacert_path = resolve_cacert_path(config.cacert_override.as_deref());
-        let (init_opts, filtered) = build_session_init_options(
+        let (init_opts, filtered) = build_session_init_options_with_reconnect(
             config.hwdec.as_deref(),
             cacert_path.as_deref(),
             config.extra_options.as_deref(),
+            config.auto_reconnect,
         );
 
         let mut rejected_keys = filtered.rejected_forbidden;
@@ -117,7 +119,12 @@ impl MpvCore {
             )));
         }
 
-        if let Ok(log_level) = CString::new("error") {
+        let log_min = if config.auto_reconnect {
+            "warn"
+        } else {
+            "error"
+        };
+        if let Ok(log_level) = CString::new(log_min) {
             unsafe { mpv_request_log_messages(raw, log_level.as_ptr()) };
         }
         observe_standard_properties(raw);
@@ -131,6 +138,7 @@ impl MpvCore {
         let thread_tx = tx.clone();
         let thread_stop = Arc::clone(&stop_flag);
         let thread_power = power_save.clone();
+        let auto_reconnect = config.auto_reconnect;
         let event_handle = HandlePtr(raw);
 
         let event_thread = thread::Builder::new()
@@ -142,6 +150,7 @@ impl MpvCore {
                     thread_tx,
                     thread_stop,
                     thread_power,
+                    auto_reconnect,
                 );
             })
             .map_err(|e| {
@@ -156,6 +165,7 @@ impl MpvCore {
             power_save,
             cacert_path,
             trusted_hosts: config.trusted_insecure_tls_hosts.clone(),
+            auto_reconnect,
             stop_flag,
             event_thread: Some(event_thread),
         })
@@ -163,6 +173,10 @@ impl MpvCore {
 
     pub fn raw_handle(&self) -> *mut mpv_handle {
         self.handle.0
+    }
+
+    pub fn auto_reconnect(&self) -> bool {
+        self.auto_reconnect
     }
 
     pub fn load_stream(&self, req: &LoadStreamRequest) -> Result<(), AppError> {
@@ -214,6 +228,7 @@ impl MpvCore {
             snap.status = MpvSessionStatus::Loading;
             snap.error = None;
             snap.error_origin = None;
+            snap.reconnect = None;
             let _ = self.tx.send(snap.clone());
         }
 

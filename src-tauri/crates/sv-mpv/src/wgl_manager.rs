@@ -59,7 +59,7 @@ impl WglManager {
                 .lock()
                 .map_err(|_| AppError::internal("MultiviewRegistry lock poisoned"))?;
             mv.register_slot(slot, session_id.clone())?;
-            if mv.active_audio_slot().is_some_and(|active| active != slot) {
+            if mv.active_audio_slot() != Some(slot) {
                 let _ = session.command(&MpvCommand::SetMuted { muted: true });
             }
         }
@@ -169,5 +169,28 @@ impl WglManager {
             s.dispose();
         }
         Ok(())
+    }
+
+    pub fn dispose_all(&self) {
+        if let Ok(mut mv) = self.multiview.lock() {
+            mv.clear();
+        }
+        let drained: Vec<WglOffscreenSession> = {
+            if let Ok(mut guard) = self.sessions.lock() {
+                std::mem::take(&mut *guard).into_values().collect()
+            } else {
+                Vec::new()
+            }
+        };
+        for mut session in drained {
+            session.dispose();
+        }
+        self.power_save.set_active(false);
+    }
+}
+
+impl Drop for WglManager {
+    fn drop(&mut self) {
+        self.dispose_all();
     }
 }

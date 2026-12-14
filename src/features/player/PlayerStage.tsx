@@ -18,6 +18,7 @@ import { UpNextOverlay } from './UpNextOverlay';
 import { WglCanvasStage } from './WglCanvasStage';
 import { mergeTargetHeaders } from './playerHelpers';
 import { resolvePlaybackEngine } from './resolvePlaybackEngine';
+import { useVodAutoFailover } from './useVodAutoFailover';
 
 export interface PlayerStageProps {
     multiviewActive?: boolean;
@@ -108,28 +109,41 @@ export function PlayerStage({
         ? resolvePlaybackEngine(playbackTarget, settings, multiviewActive)
         : null;
 
+    const triggerVodFailover = useVodAutoFailover({
+        enabled: settings.vodAutoFailover,
+        playbackTarget,
+        snapshot,
+        requestPlayback,
+        pushToast,
+    });
+
+    const externalPlayerKind = settings.player === 'vlc' ? 'vlc' : 'mpv';
+    const externalExecutablePath =
+        externalPlayerKind === 'vlc'
+            ? settings.vlcPlayerPath
+            : settings.mpvPlayerPath;
+    const externalExtraArguments =
+        externalPlayerKind === 'vlc'
+            ? settings.vlcPlayerArguments
+            : settings.mpvPlayerArguments;
+    const externalReuseInstance =
+        externalPlayerKind === 'vlc'
+            ? settings.vlcReuseInstance
+            : settings.mpvReuseInstance;
+
     useEffect(() => {
         if (!playerOpen || !playbackTarget || engine !== 'external') {
             return;
         }
         let cancelled = false;
-        const player = settings.player === 'vlc' ? 'vlc' : 'mpv';
-        const executablePath =
-            player === 'vlc' ? settings.vlcPlayerPath : settings.mpvPlayerPath;
         void launchExternalPlayer({
-            player,
-            executablePath,
+            player: externalPlayerKind,
+            executablePath: externalExecutablePath,
             streamUrl: playbackTarget.streamUrl,
             title: playbackTarget.title,
             headers: mergeTargetHeaders(playbackTarget),
-            extraArguments:
-                player === 'vlc'
-                    ? settings.vlcPlayerArguments
-                    : settings.mpvPlayerArguments,
-            reuseInstance:
-                player === 'vlc'
-                    ? settings.vlcReuseInstance
-                    : settings.mpvReuseInstance,
+            extraArguments: externalExtraArguments,
+            reuseInstance: externalReuseInstance,
             startSeconds: playbackTarget.startTimeSeconds,
         })
             .then((info) => {
@@ -146,7 +160,17 @@ export function PlayerStage({
         return () => {
             cancelled = true;
         };
-    }, [playerOpen, playbackTarget, engine, settings, setExternalSession, pushToast]);
+    }, [
+        playerOpen,
+        playbackTarget,
+        engine,
+        externalPlayerKind,
+        externalExecutablePath,
+        externalExtraArguments,
+        externalReuseInstance,
+        setExternalSession,
+        pushToast,
+    ]);
 
     const handleClose = useCallback(() => {
         if (snapshot?.positionSeconds) {
@@ -244,6 +268,9 @@ export function PlayerStage({
                             requestPlayback(nextTarget);
                         }
                     }}
+                    onPlaybackError={() => {
+                        void triggerVodFailover();
+                    }}
                     onClose={handleClose}
                 />
             ) : engine === 'wgl-offscreen' ? (
@@ -251,7 +278,16 @@ export function PlayerStage({
                     target={playbackTarget}
                     snapshot={snapshot}
                     isFullscreen={isFullscreen}
+                    showVolumeSlider={!multiviewActive}
                     onToggleFullscreen={handleToggleFullscreen}
+                    onOpenChannelDrawer={
+                        playbackTarget.isLive && settings.fullscreenChannelPanel
+                            ? () => setDrawerOpen(true)
+                            : undefined
+                    }
+                    onPlaybackError={() => {
+                        void triggerVodFailover();
+                    }}
                     onClose={handleClose}
                 />
             ) : (
@@ -265,6 +301,9 @@ export function PlayerStage({
                             ? () => setDrawerOpen(true)
                             : undefined
                     }
+                    onPlaybackError={() => {
+                        void triggerVodFailover();
+                    }}
                     onClose={handleClose}
                 />
             )}

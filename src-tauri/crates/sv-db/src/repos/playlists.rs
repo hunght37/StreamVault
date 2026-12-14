@@ -3,8 +3,8 @@ use sv_core::{AppError, Playlist, PlaylistType};
 
 use crate::error::{map_sqlite_err, DbResult};
 use crate::repos::playlist_codec::{
-    build_playlist_payload_json, is_external_m3u_type, opt_json_string, playlist_type_str,
-    row_to_playlist,
+    build_playlist_payload_json, is_external_m3u_type, merge_external_payload_metadata,
+    opt_json_string, playlist_type_str, row_to_playlist,
 };
 use crate::writer::{OperationContext, BATCH_SIZE};
 
@@ -14,12 +14,11 @@ pub fn upsert_playlist(conn: &mut Connection, playlist: &Playlist) -> DbResult<(
     }
     let pt = playlist.playlist_type.unwrap_or(PlaylistType::M3uText);
     let pt_str = playlist_type_str(pt);
+    let is_external = is_external_m3u_type(pt);
+    let is_metadata_only_external =
+        is_external && playlist.items.is_none() && playlist.source_raw_m3u.is_none();
     let payload_json = build_playlist_payload_json(playlist)?;
-    let (inline_payload, external_payload) = if is_external_m3u_type(pt) {
-        (None, payload_json)
-    } else {
-        (payload_json, None)
-    };
+    let inline_payload = if is_external { None } else { payload_json.clone() };
 
     let epg_urls = opt_json_string(&playlist.epg_urls)?;
     let detected_epg = opt_json_string(&playlist.detected_epg_urls)?;
@@ -105,18 +104,44 @@ pub fn upsert_playlist(conn: &mut Connection, playlist: &Playlist) -> DbResult<(
     )
     .map_err(map_sqlite_err)?;
 
-    if let Some(ext_payload) = external_payload {
+    if !is_external {
+        tx.execute(
+            "DELETE FROM playlist_payloads WHERE playlist_id = ?1",
+            [&playlist.id],
+        )
+        .map_err(map_sqlite_err)?;
+    } else if is_metadata_only_external {
+        let existing_payload: Option<String> = tx
+            .query_row(
+                "SELECT payload FROM playlist_payloads WHERE playlist_id = ?1",
+                [&playlist.id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(map_sqlite_err)?;
+        if let Some(raw_existing) = existing_payload {
+            if let Some(merged) = merge_external_payload_metadata(&raw_existing, playlist)? {
+                tx.execute(
+                    "UPDATE playlist_payloads SET payload = ?2 WHERE playlist_id = ?1",
+                    params![playlist.id, merged],
+                )
+                .map_err(map_sqlite_err)?;
+            }
+        } else if let Some(ext_payload) = payload_json {
+            tx.execute(
+                "INSERT INTO playlist_payloads (playlist_id, payload)
+                 VALUES (?1, ?2)
+                 ON CONFLICT(playlist_id) DO UPDATE SET payload = excluded.payload",
+                params![playlist.id, ext_payload],
+            )
+            .map_err(map_sqlite_err)?;
+        }
+    } else if let Some(ext_payload) = payload_json {
         tx.execute(
             "INSERT INTO playlist_payloads (playlist_id, payload)
              VALUES (?1, ?2)
              ON CONFLICT(playlist_id) DO UPDATE SET payload = excluded.payload",
             params![playlist.id, ext_payload],
-        )
-        .map_err(map_sqlite_err)?;
-    } else {
-        tx.execute(
-            "DELETE FROM playlist_payloads WHERE playlist_id = ?1",
-            [&playlist.id],
         )
         .map_err(map_sqlite_err)?;
     }

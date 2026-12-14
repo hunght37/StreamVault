@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, DialogShell } from '../../components/ui';
 import { downloadEnqueue, dvrSchedule } from '../../ipc/tauriBridge';
-import { useDvrStore, useToastStore } from '../../state';
-import type { DvrSource, EpgProgram } from '../../types';
+import { useDvrStore, useSourcesStore, useToastStore } from '../../state';
+import type { DvrSource, EpgProgram, Playlist } from '../../types';
 import { resolveM3uCatchupUrl } from '../../utils';
 import type { LiveChannelItem } from '../live/types';
 import { formatEpgDateTime, resolveProgramRangeSecs } from './epgUtils';
@@ -18,25 +18,114 @@ export interface ProgramDetailDialogProps {
     onPlayCatchup?: (catchupUrl: string, program: EpgProgram, channel: LiveChannelItem) => void;
 }
 
+function formatXtreamStart(epochSecs: number, serverTimezone?: string): string {
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    const tz = serverTimezone?.trim();
+    if (tz) {
+        if (tz === 'UTC') {
+            const d = new Date(epochSecs * 1000);
+            return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}:${pad2(d.getUTCHours())}-${pad2(d.getUTCMinutes())}`;
+        }
+        const fixedMatch = /^UTC([+-])(\d{2}):(\d{2})$/.exec(tz);
+        if (fixedMatch) {
+            const sign = fixedMatch[1] === '-' ? -1 : 1;
+            const offsetMins =
+                sign * (Number(fixedMatch[2]) * 60 + Number(fixedMatch[3]));
+            const d = new Date((epochSecs + offsetMins * 60) * 1000);
+            return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}:${pad2(d.getUTCHours())}-${pad2(d.getUTCMinutes())}`;
+        }
+        try {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: tz,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                hourCycle: 'h23',
+            }).formatToParts(new Date(epochSecs * 1000));
+            const get = (type: string) =>
+                parts.find((p) => p.type === type)?.value ?? '';
+            const yr = get('year');
+            const mo = get('month');
+            const dy = get('day');
+            const hr = get('hour') === '24' ? '00' : get('hour');
+            const mn = get('minute');
+            if (yr && mo && dy && hr && mn) {
+                return `${yr}-${mo}-${dy}:${hr}-${mn}`;
+            }
+        } catch {
+            // Fall back to UTC below.
+        }
+    }
+    const d = new Date(epochSecs * 1000);
+    return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}:${pad2(d.getUTCHours())}-${pad2(d.getUTCMinutes())}`;
+}
+
+function buildXtreamTimeshiftUrl(
+    channel: LiveChannelItem,
+    playlist: Playlist | null,
+    startSecs: number,
+    stopSecs: number
+): string | null {
+    const durationMins = Math.max(1, Math.round((stopSecs - startSecs) / 60));
+    const formattedStart = formatXtreamStart(startSecs, playlist?.serverTimezone);
+
+    let base = '';
+    let user = '';
+    let pass = '';
+    let streamId = channel.xtreamId ? String(channel.xtreamId) : '';
+    let ext = 'ts';
+
+    if (channel.streamUrl) {
+        try {
+            const parsed = new URL(channel.streamUrl);
+            const match = /^(.*)\/live\/([^/]+)\/([^/]+)\/(\d+)\.([a-z0-9]+)$/i.exec(
+                parsed.pathname
+            );
+            if (match) {
+                base = `${parsed.origin}${match[1]}`;
+                user = match[2];
+                pass = match[3];
+                streamId = streamId || match[4];
+                ext = match[5] || 'ts';
+            }
+        } catch {
+            // Fall back to playlist fields below.
+        }
+    }
+
+    if (!base && playlist) {
+        base = (playlist.serverUrl ?? playlist.url ?? '')
+            .trim()
+            .replace(/\/+$/u, '')
+            .replace(/\/(get\.php|player_api\.php|panel_api\.php)$/iu, '');
+    }
+    if (!user && playlist?.username) {
+        user = encodeURIComponent(playlist.username.trim());
+    }
+    if (!pass && playlist?.password) {
+        pass = encodeURIComponent(playlist.password.trim());
+    }
+
+    if (!base || !user || !pass || !streamId) {
+        return null;
+    }
+    return `${base}/timeshift/${user}/${pass}/${durationMins}/${formattedStart}/${streamId}.${ext}`;
+}
+
 function resolveCatchupPlaybackUrl(
     channel: LiveChannelItem,
     program: EpgProgram,
+    playlist: Playlist | null,
     startSecs: number,
     stopSecs: number
 ): string | null {
     if (channel.rawChannel) {
         return resolveM3uCatchupUrl(channel.rawChannel, program);
     }
-    if (channel.catchupDays > 0 && channel.streamUrl) {
-        const durationMins = Math.max(1, Math.round((stopSecs - startSecs) / 60));
-        try {
-            const url = new URL(channel.streamUrl);
-            url.searchParams.set('utc', String(startSecs));
-            url.searchParams.set('duration', String(durationMins));
-            return url.toString();
-        } catch {
-            return null;
-        }
+    if (channel.catchupDays > 0 && channel.sourceType === 'xtream') {
+        return buildXtreamTimeshiftUrl(channel, playlist, startSecs, stopSecs);
     }
     return null;
 }
@@ -75,6 +164,7 @@ export function ProgramDetailDialog({
     onPlayCatchup,
 }: ProgramDetailDialogProps) {
     const { t } = useTranslation();
+    const playlists = useSourcesStore((s) => s.playlists);
     const pushToast = useToastStore((s) => s.pushToast);
     const upsertRecordingLocal = useDvrStore((s) => s.upsertRecordingLocal);
     const [busy, setBusy] = useState<'download' | 'dvr' | null>(null);
@@ -83,6 +173,8 @@ export function ProgramDetailDialog({
         return null;
     }
 
+    const sourcePlaylist =
+        playlists.find((p) => p._id === channel.playlistId) ?? null;
     const range = resolveProgramRangeSecs(program, offsetMinutes);
     const nowSecs = Math.floor(Date.now() / 1000);
     const isPastOrCurrent = range ? range.startSecs <= nowSecs : false;
@@ -90,7 +182,13 @@ export function ProgramDetailDialog({
 
     const catchupUrl =
         range && isPastOrCurrent
-            ? resolveCatchupPlaybackUrl(channel, program, range.startSecs, range.stopSecs)
+            ? resolveCatchupPlaybackUrl(
+                  channel,
+                  program,
+                  sourcePlaylist,
+                  range.startSecs,
+                  range.stopSecs
+              )
             : null;
 
     const handleDownloadCatchup = async () => {
@@ -104,7 +202,9 @@ export function ProgramDetailDialog({
                 xtreamId: channel.xtreamId ?? 0,
                 contentType: 'catchup',
                 programmeStart: range.startSecs,
-                catchup: 'shift',
+                catchup:
+                    channel.rawChannel?.catchup?.type ||
+                    (channel.sourceType === 'xtream' ? 'shift' : undefined),
                 title: `${channel.name} - ${program.title}`,
                 url: catchupUrl,
                 posterUrl: program.iconUrl ?? channel.logoUrl,

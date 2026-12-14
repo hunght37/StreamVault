@@ -2,9 +2,10 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::error::{map_sqlite_err, DbResult};
 use crate::migrations::tables::{
-    DOWNLOADS_CATCHUP_INDEX_SQL, DOWNLOADS_INDEX_STATEMENTS, DOWNLOADS_TABLE_SQL,
-    DOWNLOAD_ARCHIVE_FINALIZATIONS_SQL, RECORDINGS_INDEX_STATEMENTS, RECORDINGS_TABLE_SQL,
-    TMDB_METADATA_INDEX_SQL, TMDB_METADATA_TABLE_SQL,
+    download_archive_finalizations_table_sql, DOWNLOADS_CATCHUP_INDEX_SQL,
+    DOWNLOADS_INDEX_STATEMENTS, DOWNLOADS_TABLE_SQL, DOWNLOAD_ARCHIVE_FINALIZATIONS_SQL,
+    RECORDINGS_INDEX_STATEMENTS, RECORDINGS_TABLE_SQL, TMDB_METADATA_INDEX_SQL,
+    TMDB_METADATA_TABLE_SQL,
 };
 use crate::migrations::upgrades_schema::table_sql_opt;
 
@@ -125,37 +126,51 @@ pub fn ensure_downloads_pause_resume_schema(conn: &mut Connection) -> DbResult<(
         "NULL AS episode_identity_scope"
     };
 
-    let tx = conn.transaction().map_err(map_sqlite_err)?;
-    tx.execute_batch(
-        "DROP INDEX IF EXISTS downloads_xtream_playlist_unique;
-         DROP INDEX IF EXISTS downloads_playlist_idx;
-         DROP INDEX IF EXISTS downloads_status_idx;
-         ALTER TABLE downloads RENAME TO downloads_pause_resume_legacy;",
-    )
-    .map_err(map_sqlite_err)?;
-    tx.execute_batch(DOWNLOADS_TABLE_SQL).map_err(map_sqlite_err)?;
-    tx.execute_batch(&format!(
-        "INSERT INTO downloads (
-            id, playlist_id, xtream_id, content_type, series_xtream_id,
-            season_number, episode_number, episode_identity_scope, title, url,
-            file_name, file_path, poster_url, request_headers, resume_validator,
-            metadata_snapshot, status, bytes_downloaded, total_bytes, error_message,
-            created_at, updated_at
+    let fk_on: i64 = conn
+        .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+        .unwrap_or(1);
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")
+        .map_err(map_sqlite_err)?;
+
+    let res = (|| -> DbResult<()> {
+        let tx = conn.transaction().map_err(map_sqlite_err)?;
+        tx.execute_batch(
+            "DROP INDEX IF EXISTS downloads_xtream_playlist_unique;
+             DROP INDEX IF EXISTS downloads_playlist_idx;
+             DROP INDEX IF EXISTS downloads_status_idx;
+             ALTER TABLE downloads RENAME TO downloads_pause_resume_legacy;",
         )
-        SELECT
-            id, playlist_id, xtream_id, content_type, series_xtream_id,
-            season_number, episode_number, {sel_scope}, title, url,
-            file_name, file_path, poster_url, {sel_headers}, {sel_val},
-            {sel_meta}, status, bytes_downloaded, total_bytes, error_message,
-            created_at, updated_at
-        FROM downloads_pause_resume_legacy;
-        DROP TABLE downloads_pause_resume_legacy;"
-    ))
-    .map_err(map_sqlite_err)?;
-    for idx in DOWNLOADS_INDEX_STATEMENTS {
-        tx.execute_batch(idx).map_err(map_sqlite_err)?;
-    }
-    tx.commit().map_err(map_sqlite_err)
+        .map_err(map_sqlite_err)?;
+        tx.execute_batch(DOWNLOADS_TABLE_SQL).map_err(map_sqlite_err)?;
+        tx.execute_batch(&format!(
+            "INSERT INTO downloads (
+                id, playlist_id, xtream_id, content_type, series_xtream_id,
+                season_number, episode_number, episode_identity_scope, title, url,
+                file_name, file_path, poster_url, request_headers, resume_validator,
+                metadata_snapshot, status, bytes_downloaded, total_bytes, error_message,
+                created_at, updated_at
+            )
+            SELECT
+                id, playlist_id, xtream_id, content_type, series_xtream_id,
+                season_number, episode_number, {sel_scope}, title, url,
+                file_name, file_path, poster_url, {sel_headers}, {sel_val},
+                {sel_meta}, status, bytes_downloaded, total_bytes, error_message,
+                created_at, updated_at
+            FROM downloads_pause_resume_legacy;
+            DROP TABLE downloads_pause_resume_legacy;"
+        ))
+        .map_err(map_sqlite_err)?;
+        for idx in DOWNLOADS_INDEX_STATEMENTS {
+            tx.execute_batch(idx).map_err(map_sqlite_err)?;
+        }
+        tx.commit().map_err(map_sqlite_err)
+    })();
+
+    let _ = conn.execute_batch(&format!(
+        "PRAGMA foreign_keys = {};",
+        if fk_on != 0 { "ON" } else { "OFF" }
+    ));
+    res
 }
 
 pub fn ensure_downloads_catchup_schema(conn: &mut Connection) -> DbResult<()> {
@@ -165,9 +180,7 @@ pub fn ensure_downloads_catchup_schema(conn: &mut Connection) -> DbResult<()> {
     if sql.contains("'catchup'") {
         conn.execute_batch(DOWNLOADS_CATCHUP_INDEX_SQL)
             .map_err(map_sqlite_err)?;
-        conn.execute_batch(DOWNLOAD_ARCHIVE_FINALIZATIONS_SQL)
-            .map_err(map_sqlite_err)?;
-        return Ok(());
+        return ensure_download_archive_finalizations_schema(conn);
     }
 
     let cols = "id, playlist_id, xtream_id, content_type, series_xtream_id, season_number, \
@@ -175,28 +188,98 @@ pub fn ensure_downloads_catchup_schema(conn: &mut Connection) -> DbResult<()> {
         request_headers, resume_validator, metadata_snapshot, status, bytes_downloaded, \
         total_bytes, error_message, created_at, updated_at";
 
-    let tx = conn.transaction().map_err(map_sqlite_err)?;
-    tx.execute_batch(
-        "DROP INDEX IF EXISTS downloads_xtream_playlist_unique;
-         DROP INDEX IF EXISTS downloads_playlist_idx;
-         DROP INDEX IF EXISTS downloads_status_idx;
-         ALTER TABLE downloads RENAME TO downloads_catchup_legacy;",
-    )
-    .map_err(map_sqlite_err)?;
-    tx.execute_batch(DOWNLOADS_TABLE_SQL).map_err(map_sqlite_err)?;
-    tx.execute_batch(&format!(
-        "INSERT INTO downloads ({cols}) SELECT {cols} FROM downloads_catchup_legacy;
-         DROP TABLE downloads_catchup_legacy;"
-    ))
-    .map_err(map_sqlite_err)?;
-    for idx in DOWNLOADS_INDEX_STATEMENTS {
-        tx.execute_batch(idx).map_err(map_sqlite_err)?;
+    let fk_on: i64 = conn
+        .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+        .unwrap_or(1);
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")
+        .map_err(map_sqlite_err)?;
+
+    let res = (|| -> DbResult<()> {
+        let tx = conn.transaction().map_err(map_sqlite_err)?;
+        tx.execute_batch(
+            "DROP INDEX IF EXISTS downloads_xtream_playlist_unique;
+             DROP INDEX IF EXISTS downloads_playlist_idx;
+             DROP INDEX IF EXISTS downloads_status_idx;
+             ALTER TABLE downloads RENAME TO downloads_catchup_legacy;",
+        )
+        .map_err(map_sqlite_err)?;
+        tx.execute_batch(DOWNLOADS_TABLE_SQL).map_err(map_sqlite_err)?;
+        tx.execute_batch(&format!(
+            "INSERT INTO downloads ({cols}) SELECT {cols} FROM downloads_catchup_legacy;
+             DROP TABLE downloads_catchup_legacy;"
+        ))
+        .map_err(map_sqlite_err)?;
+        for idx in DOWNLOADS_INDEX_STATEMENTS {
+            tx.execute_batch(idx).map_err(map_sqlite_err)?;
+        }
+        tx.execute_batch(DOWNLOADS_CATCHUP_INDEX_SQL)
+            .map_err(map_sqlite_err)?;
+        tx.commit().map_err(map_sqlite_err)
+    })();
+
+    let _ = conn.execute_batch(&format!(
+        "PRAGMA foreign_keys = {};",
+        if fk_on != 0 { "ON" } else { "OFF" }
+    ));
+    res?;
+    ensure_download_archive_finalizations_schema(conn)
+}
+
+pub fn ensure_download_archive_finalizations_schema(conn: &mut Connection) -> DbResult<()> {
+    if table_sql_opt(conn, "downloads")?.is_none() {
+        return Ok(());
     }
-    tx.execute_batch(DOWNLOADS_CATCHUP_INDEX_SQL)
+    let Some(existing_sql) = table_sql_opt(conn, "download_archive_finalizations")? else {
+        conn.execute_batch(DOWNLOAD_ARCHIVE_FINALIZATIONS_SQL)
+            .map_err(map_sqlite_err)?;
+        return Ok(());
+    };
+
+    let mut fk_stmt = conn
+        .prepare("PRAGMA foreign_key_list('download_archive_finalizations')")
         .map_err(map_sqlite_err)?;
-    tx.execute_batch(DOWNLOAD_ARCHIVE_FINALIZATIONS_SQL)
+    let fk_tables: Vec<String> = fk_stmt
+        .query_map([], |r| r.get::<_, String>(2))
+        .map_err(map_sqlite_err)?
+        .collect::<Result<_, _>>()
         .map_err(map_sqlite_err)?;
-    tx.commit().map_err(map_sqlite_err)
+    drop(fk_stmt);
+
+    let fk_ok = fk_tables.len() == 1
+        && fk_tables[0] == "downloads"
+        && !existing_sql.contains("_legacy");
+    if fk_ok {
+        return Ok(());
+    }
+
+    let fk_on: i64 = conn
+        .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+        .unwrap_or(1);
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")
+        .map_err(map_sqlite_err)?;
+
+    let res = (|| -> DbResult<()> {
+        let tx = conn.transaction().map_err(map_sqlite_err)?;
+        tx.execute_batch(&format!(
+            "DROP TABLE IF EXISTS download_archive_finalizations_rebuild;
+             {};
+             INSERT INTO download_archive_finalizations_rebuild (download_id, proof)
+             SELECT f.download_id, f.proof
+             FROM download_archive_finalizations f
+             INNER JOIN downloads d ON d.id = f.download_id;
+             DROP TABLE download_archive_finalizations;
+             ALTER TABLE download_archive_finalizations_rebuild RENAME TO download_archive_finalizations;",
+            download_archive_finalizations_table_sql("download_archive_finalizations_rebuild")
+        ))
+        .map_err(map_sqlite_err)?;
+        tx.commit().map_err(map_sqlite_err)
+    })();
+
+    let _ = conn.execute_batch(&format!(
+        "PRAGMA foreign_keys = {};",
+        if fk_on != 0 { "ON" } else { "OFF" }
+    ));
+    res
 }
 
 pub fn ensure_recordings_dvr_schema(conn: &mut Connection) -> DbResult<()> {

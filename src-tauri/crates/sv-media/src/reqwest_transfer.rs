@@ -163,6 +163,13 @@ where
     let (append_offset, mut verifier, total_bytes) = if retained_bytes > 0
         && status == StatusCode::PARTIAL_CONTENT
     {
+        if let (Some(expected_val), Some(actual_val)) =
+            (stored_validator, response_validator.as_deref())
+        {
+            if actual_val != expected_val {
+                return Ok(AttemptResult::RestartFromZero);
+            }
+        }
         let start = parse_content_range_start(resp.headers())
             .ok_or_else(|| AppError::network("Missing Content-Range start on 206 response"))?;
         if start != requested_offset {
@@ -171,6 +178,9 @@ where
         let total = parse_content_range_total(resp.headers()).or_else(|| {
             resp.content_length().map(|len| start.saturating_add(len))
         });
+        if total.is_some_and(|t| t < retained_bytes) {
+            return Ok(AttemptResult::RestartFromZero);
+        }
         (retained_bytes, overlap_expected.map(OverlapVerifier::new), total)
     } else {
         if retained_bytes > 0 {
@@ -267,6 +277,9 @@ where
 
     if let Some(ref v) = verifier {
         if !v.is_complete() {
+            if total_bytes.is_some_and(|t| t < retained_bytes) {
+                return Ok(AttemptResult::RestartFromZero);
+            }
             return Err(AppError::network(
                 "Resume response ended before overlap window completed",
             ));

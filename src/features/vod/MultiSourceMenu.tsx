@@ -7,7 +7,7 @@ import {
     getVodAlternatives,
     pinVodSource,
 } from '../../ipc/tauriBridge';
-import { useSettingsStore, useToastStore } from '../../state';
+import { useSettingsStore, useSourcesStore, useToastStore } from '../../state';
 import type { PlaylistType, VodAlternativeSource } from '../../types';
 
 export interface MultiSourceMenuProps {
@@ -22,11 +22,80 @@ export interface MultiSourceMenuProps {
     onPinChanged?: (pinnedPlaylistId: string | null) => void;
 }
 
+const VOD_PIN_STORAGE_KEY = 'streamvault.vod-source-pins.v1';
+
 function toPortalPinType(portalType?: string): 'xtream' | 'stalker' | 'm3u' {
     if (portalType === 'xtream' || portalType === 'stalker') {
         return portalType;
     }
     return 'm3u';
+}
+
+function buildPinMatchKeys(
+    tmdbId?: number,
+    title?: string,
+    year?: number
+): string[] {
+    const keys: string[] = [];
+    if (tmdbId && tmdbId > 0) {
+        keys.push(`tmdb:${tmdbId}`);
+    }
+    const normTitle = (title ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+        .replace(/\s+/gu, ' ')
+        .trim();
+    if (normTitle) {
+        if (year) {
+            keys.push(`title:${normTitle}:${year}`);
+        }
+        keys.push(`title:${normTitle}:`);
+    }
+    return keys;
+}
+
+function readPinStore(): Record<string, string> {
+    try {
+        const raw = localStorage.getItem(VOD_PIN_STORAGE_KEY);
+        return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+        return {};
+    }
+}
+
+function readPersistedPin(
+    tmdbId?: number,
+    title?: string,
+    year?: number
+): string | null {
+    const store = readPinStore();
+    for (const key of buildPinMatchKeys(tmdbId, title, year)) {
+        if (store[key]) {
+            return store[key];
+        }
+    }
+    return null;
+}
+
+function writePersistedPin(
+    keys: string[],
+    playlistId: string | null
+): void {
+    try {
+        const store = readPinStore();
+        for (const key of keys) {
+            if (!key) continue;
+            if (playlistId) {
+                store[key] = playlistId;
+            } else {
+                delete store[key];
+            }
+        }
+        localStorage.setItem(VOD_PIN_STORAGE_KEY, JSON.stringify(store));
+    } catch {
+        // Ignore storage failures
+    }
 }
 
 export function MultiSourceMenu({
@@ -42,11 +111,18 @@ export function MultiSourceMenu({
 }: MultiSourceMenuProps) {
     const { t } = useTranslation();
     const pushToast = useToastStore((s) => s.pushToast);
+    const playlists = useSourcesStore((s) => s.playlists);
     const vodAutoFailover = useSettingsStore((s) => s.settings.vodAutoFailover);
 
     const [alternatives, setAlternatives] = useState<VodAlternativeSource[]>([]);
-    const [pinnedPlaylistId, setPinnedPlaylistId] = useState<string | null>(null);
+    const [pinnedPlaylistId, setPinnedPlaylistId] = useState<string | null>(() =>
+        readPersistedPin(tmdbId, title, year)
+    );
     const [busy, setBusy] = useState(false);
+
+    useEffect(() => {
+        setPinnedPlaylistId(readPersistedPin(tmdbId, title, year));
+    }, [tmdbId, title, year]);
 
     const loadAlternatives = useCallback(async () => {
         if (!title.trim() && !tmdbId) {
@@ -74,15 +150,25 @@ export function MultiSourceMenu({
         label: string
     ) => {
         setBusy(true);
+        const targetPortalType =
+            playlists.find((p) => p._id === playlistId)?.type ??
+            (playlistId === currentPlaylistId ? currentPortalType : undefined);
         try {
-            await pinVodSource({
+            const persistedKeys = await pinVodSource({
                 tmdbId,
                 title,
                 year,
                 playlistId,
                 contentId,
-                portalType: toPortalPinType(currentPortalType),
+                portalType: toPortalPinType(targetPortalType),
             });
+            const allKeys = Array.from(
+                new Set([
+                    ...(Array.isArray(persistedKeys) ? persistedKeys : []),
+                    ...buildPinMatchKeys(tmdbId, title, year),
+                ])
+            );
+            writePersistedPin(allKeys, playlistId);
             setPinnedPlaylistId(playlistId);
             onPinChanged?.(playlistId);
             pushToast({
@@ -103,6 +189,7 @@ export function MultiSourceMenu({
         setBusy(true);
         try {
             await clearVodSourcePin({ tmdbId, title, year });
+            writePersistedPin(buildPinMatchKeys(tmdbId, title, year), null);
             setPinnedPlaylistId(null);
             onPinChanged?.(null);
             pushToast({

@@ -1,7 +1,8 @@
 import { Play, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui';
+import { usePlayerStore } from '../../state';
 import type { PlaybackTarget } from '../../types';
 
 export interface UpNextOverlayProps {
@@ -18,7 +19,16 @@ export function UpNextOverlay({
     onDismiss,
 }: UpNextOverlayProps) {
     const { t } = useTranslation();
+    const acquireNativeHwndHide = usePlayerStore((s) => s.acquireNativeHwndHide);
+    const releaseNativeHwndHide = usePlayerStore((s) => s.releaseNativeHwndHide);
     const [remaining, setRemaining] = useState(countdownSeconds);
+
+    useLayoutEffect(() => {
+        void acquireNativeHwndHide();
+        return () => {
+            void releaseNativeHwndHide();
+        };
+    }, [acquireNativeHwndHide, releaseNativeHwndHide]);
 
     useEffect(() => {
         setRemaining(countdownSeconds);

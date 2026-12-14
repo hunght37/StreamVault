@@ -158,6 +158,7 @@ fn resolves_cacert_and_applies_tls_policy_with_insecure_host_override() {
     let trusted = vec![
         "selfsigned.example.test:8443".to_string(),
         "*.lab.example.test".to_string(),
+        "tv.lab.example.test".to_string(),
     ];
 
     let normal_opts = build_tls_options("https://cdn.example.test/live.m3u8", &trusted, Some(&cacert));
@@ -177,10 +178,24 @@ fn resolves_cacert_and_applies_tls_policy_with_insecure_host_override() {
         "https://tv.lab.example.test:8080/live/1",
         &trusted
     ));
+    assert!(!is_trusted_insecure_tls_host(
+        "https://other.lab.example.test:8080/live/1",
+        &trusted
+    ));
     assert_eq!(extract_url_host("https://[::1]:8443/a"), Some("::1".to_string()));
 
     let insecure_opts = build_tls_options("https://tv.lab.example.test/live.ts", &trusted, Some(&cacert));
     assert_eq!(insecure_opts, vec![("tls-verify", "no".to_string())]);
+
+    let wildcard_rejected_opts =
+        build_tls_options("https://other.lab.example.test/live.ts", &trusted, Some(&cacert));
+    assert_eq!(
+        wildcard_rejected_opts,
+        vec![
+            ("tls-verify", "yes".to_string()),
+            ("tls-ca-file", cacert.to_string_lossy().into_owned()),
+        ]
+    );
 
     let (init_opts, _) = build_session_init_options(None, Some(&cacert), Some("network-timeout=20\nwid=1"));
     assert!(init_opts.contains(&("hwdec".to_string(), "auto-safe".to_string())));

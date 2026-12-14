@@ -23,8 +23,10 @@ interface PlayerState {
     multiviewSlots: MultiviewSlotState[];
     activeAudioSlot: number | null;
     playbackTarget: PlaybackTarget | null;
+    nextTarget: PlaybackTarget | null;
     playerOpen: boolean;
-    requestPlayback: (target: PlaybackTarget) => void;
+    requestPlayback: (target: PlaybackTarget, nextTarget?: PlaybackTarget | null) => void;
+    setNextTarget: (nextTarget: PlaybackTarget | null) => void;
     closePlayback: () => void;
     setActiveSession: (
         engine: ActiveVideoEngine,
@@ -48,23 +50,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     multiviewSlots: [],
     activeAudioSlot: null,
     playbackTarget: null,
+    nextTarget: null,
     playerOpen: false,
 
-    requestPlayback: (target: PlaybackTarget) => {
-        set({ playbackTarget: target, playerOpen: true });
+    requestPlayback: (target: PlaybackTarget, nextTarget: PlaybackTarget | null = null) => {
+        set({ playbackTarget: target, nextTarget, playerOpen: true });
+    },
+
+    setNextTarget: (nextTarget: PlaybackTarget | null) => {
+        set({ nextTarget });
     },
 
     closePlayback: () => {
-        set({ playbackTarget: null, playerOpen: false });
+        set({ playbackTarget: null, nextTarget: null, playerOpen: false });
     },
 
     setActiveSession: (engine, sessionId, snapshot = null) => {
+        const hiddenCount = get().hwndHiddenCount;
         set({
             activeEngine: engine,
             activeSessionId: sessionId,
             snapshot,
-            hwndHiddenCount: 0,
         });
+        if (engine === 'native-hwnd' && sessionId && hiddenCount > 0) {
+            void mpvSetHidden(sessionId, true).catch(() => {});
+        }
     },
 
     clearSession: () => {
@@ -72,7 +82,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             activeEngine: null,
             activeSessionId: null,
             snapshot: null,
-            hwndHiddenCount: 0,
         });
     },
 
@@ -92,12 +101,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     acquireNativeHwndHide: async () => {
         const { activeEngine, activeSessionId, hwndHiddenCount } = get();
-        if (activeEngine !== 'native-hwnd' || !activeSessionId) {
-            return;
-        }
         const nextCount = hwndHiddenCount + 1;
         set({ hwndHiddenCount: nextCount });
-        if (hwndHiddenCount === 0) {
+        if (
+            hwndHiddenCount === 0 &&
+            activeEngine === 'native-hwnd' &&
+            activeSessionId
+        ) {
             try {
                 await mpvSetHidden(activeSessionId, true);
             } catch {
@@ -109,9 +119,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     releaseNativeHwndHide: async () => {
         const { activeEngine, activeSessionId, hwndHiddenCount } = get();
         if (hwndHiddenCount <= 0) {
+            if (hwndHiddenCount !== 0) {
+                set({ hwndHiddenCount: 0 });
+            }
             return;
         }
-        const nextCount = hwndHiddenCount - 1;
+        const nextCount = Math.max(0, hwndHiddenCount - 1);
         set({ hwndHiddenCount: nextCount });
         if (nextCount === 0 && activeEngine === 'native-hwnd' && activeSessionId) {
             try {

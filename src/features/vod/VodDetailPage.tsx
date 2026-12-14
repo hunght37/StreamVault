@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Button, StateView } from '../../components/ui';
 import {
     downloadEnqueue,
+    getPlaylist,
+    getVodAlternatives,
     recordRecentlyViewed,
     toggleFavorite,
 } from '../../ipc/tauriBridge';
@@ -15,6 +17,7 @@ import {
     useToastStore,
 } from '../../state';
 import type { ContentRow, Playlist, VodAlternativeSource } from '../../types';
+import { resolveAlternativeVodUrl } from '../player/useVodAutoFailover';
 import { MultiSourceMenu } from './MultiSourceMenu';
 import { TrailerBackdrop } from './TrailerBackdrop';
 import { VodCastGrid } from './VodCastGrid';
@@ -69,11 +72,62 @@ export function VodDetailPage({
         resolveStreamUrl,
     } = useVodDetails(activeItem, activePlaylist);
 
+    const tryAlternativePlayback = async (fromStart: boolean): Promise<boolean> => {
+        if (!settings.vodAutoFailover) {
+            return false;
+        }
+        try {
+            const alternatives = await getVodAlternatives({
+                title: activeItem.title,
+                tmdbId: activeItem.tmdbId,
+                excludePlaylistId: activePlaylist._id,
+            });
+            for (const alt of alternatives) {
+                const altPl =
+                    playlists.find((p) => p._id === alt.playlistId) ??
+                    (await getPlaylist(alt.playlistId).catch(() => null));
+                const resolvedAlt = await resolveAlternativeVodUrl(
+                    altPl,
+                    alt
+                ).catch(() => null);
+                if (!resolvedAlt?.url) {
+                    continue;
+                }
+                void recordRecentlyViewed(alt.contentId, alt.playlistId).catch(
+                    () => {}
+                );
+                pushToast({
+                    message: `${alt.playlistTitle || alt.title}`,
+                    variant: 'info',
+                });
+                requestPlayback({
+                    streamUrl: resolvedAlt.url,
+                    title: alt.title || activeItem.title,
+                    headers: resolvedAlt.headers,
+                    isLive: false,
+                    startTimeSeconds: fromStart ? 0 : resumeSeconds,
+                    playlistId: alt.playlistId,
+                    contentId: alt.contentId,
+                    xtreamId: alt.xtreamId,
+                    contentType: 'vod',
+                    posterUrl,
+                });
+                return true;
+            }
+        } catch {
+            // Fall back to reporting the primary playback failure
+        }
+        return false;
+    };
+
     const handlePlay = async (fromStart = false) => {
         setBusyAction(true);
         try {
             const resolved = await resolveStreamUrl();
             if (!resolved?.url) {
+                if (await tryAlternativePlayback(fromStart)) {
+                    return;
+                }
                 pushToast({
                     message: t('EMBEDDED_MPV.PLAYER.PLAYBACK_FAILED'),
                     variant: 'danger',
@@ -96,6 +150,9 @@ export function VodDetailPage({
                 posterUrl,
             });
         } catch (err) {
+            if (await tryAlternativePlayback(fromStart)) {
+                return;
+            }
             pushToast({
                 message: err instanceof Error ? err.message : String(err),
                 variant: 'danger',

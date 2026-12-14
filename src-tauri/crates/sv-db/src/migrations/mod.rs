@@ -21,7 +21,8 @@ use self::upgrades_data::{
 };
 use self::upgrades_schema::{ensure_durable_favorites, ensure_playlists_payload_last};
 use self::upgrades_tables::{
-    cleanup_legacy_tmdb_search_cache, drop_epg_programme_fts, ensure_downloads_catchup_schema,
+    cleanup_legacy_tmdb_search_cache, drop_epg_programme_fts,
+    ensure_download_archive_finalizations_schema, ensure_downloads_catchup_schema,
     ensure_downloads_pause_resume_schema, ensure_recordings_dvr_schema,
     widen_tmdb_metadata_media_type_check,
 };
@@ -54,6 +55,7 @@ pub fn run_migrations(conn: &mut Connection) -> DbResult<()> {
     run_migration_statements(conn, COLUMN_MIGRATION_STATEMENTS)?;
     ensure_playlists_payload_last(conn)?;
     ensure_downloads_catchup_schema(conn)?;
+    ensure_download_archive_finalizations_schema(conn)?;
     ensure_recordings_dvr_schema(conn)?;
     prepare_content_title_fts(conn, None)?;
     ensure_durable_favorites(conn)?;

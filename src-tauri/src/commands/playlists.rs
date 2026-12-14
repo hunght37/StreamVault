@@ -253,6 +253,7 @@ pub async fn delete_playlist(
     playlist_id: String,
     operation_id: Option<String>,
 ) -> Result<(), AppError> {
+    state.stop_stalker_watchdog(&playlist_id);
     let op_id = operation_id.unwrap_or_else(|| format!("delete-playlist:{playlist_id}"));
     state.db.delete_playlist(op_id, playlist_id).await
 }

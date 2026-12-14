@@ -28,11 +28,11 @@ pub use frame_ring::{FrameRing, FrameSnapshot};
 pub use hwnd_host::{NativeHwndHost, ParentHwnd};
 pub use multiview::{MultiviewRegistry, MAX_MULTIVIEW_SLOTS};
 pub use options::{
-    build_session_init_options, build_tls_options, escape_mpv_header_value, extract_url_host,
-    format_http_header_fields, is_forbidden_option_key, is_trusted_insecure_tls_host,
-    merge_and_format_http_headers, parse_and_filter_extra_options, resolve_cacert_path,
-    FilteredExtraOptions, DEFAULT_HWDEC_MODE, EMBEDDED_MPV_FORBIDDEN_OPTION_KEYS,
-    EMBEDDED_MPV_NETWORK_DEFAULT_OPTIONS,
+    build_session_init_options, build_session_init_options_with_reconnect, build_tls_options,
+    escape_mpv_header_value, extract_url_host, format_http_header_fields, is_forbidden_option_key,
+    is_trusted_insecure_tls_host, merge_and_format_http_headers, parse_and_filter_extra_options,
+    resolve_cacert_path, FilteredExtraOptions, DEFAULT_HWDEC_MODE,
+    EMBEDDED_MPV_FORBIDDEN_OPTION_KEYS, EMBEDDED_MPV_NETWORK_DEFAULT_OPTIONS,
 };
 pub use power_save::PowerSaveGuard;
 pub use session::MpvManager;

@@ -1,10 +1,14 @@
 use std::collections::BTreeMap;
-use std::io::Cursor;
+use std::io::{BufReader, Read};
+use std::time::Duration;
 
 use serde_json::Value;
 use sv_core::{AppError, StreamFormat};
 use sv_db::{epg::upsert_epg_batch, DbHandle};
-use sv_parsers::{parse_xmltv_stream, XmltvBatch, XmltvParseStats};
+use sv_parsers::{
+    parse_xmltv_stream_with_options, ParserError, XmltvBatch, XmltvParseOptions, XmltvParseStats,
+};
+use tokio::sync::mpsc;
 
 use crate::http::{PortalCancelToken, PortalRequestOptions};
 use crate::xtream::XtreamClient;
@@ -96,7 +100,8 @@ impl XtreamClient {
         Ok(normalize_epg_listings(&val, self.server_timezone.as_deref(), true))
     }
 
-    /// Fetches `<server_url>/xmltv.php` and streams it through `sv_parsers::parse_xmltv_stream` into `sv-db`.
+    /// Fetches `<server_url>/xmltv.php` as a binary stream and flushes `XmltvBatch` items
+    /// incrementally to `sv-db` as `sv_parsers::parse_xmltv_stream_with_options` emits them.
     pub async fn fetch_full_epg(
         &self,
         db: &DbHandle,
@@ -112,35 +117,112 @@ impl XtreamClient {
             pairs.append_pair("password", self.connection.password.trim());
         }
         let headers = build_xtream_request_headers(&self.connection);
-        let resp = self
-            .http
-            .get_text(url.as_str(), PortalRequestOptions::with_headers(&headers), cancel)
-            .await?;
-        if resp.status >= 400 {
-            return Err(AppError::portal(format!("Xtream XMLTV endpoint returned HTTP {}", resp.status)));
+        let mut opts = PortalRequestOptions::with_headers(&headers);
+        opts.timeout = Duration::from_secs(60);
+        let mut stream = self.http.open_stream(url.as_str(), opts, cancel).await?;
+        if stream.status >= 400 {
+            return Err(AppError::portal(format!(
+                "Xtream XMLTV endpoint returned HTTP {}",
+                stream.status
+            )));
         }
 
-        let mut channels = Vec::new();
-        let mut programs = Vec::new();
-        let stats = parse_xmltv_stream(
-            Cursor::new(resp.body.into_bytes()),
-            Some(source_url_label),
-            |batch| {
-                match batch {
-                    XmltvBatch::Channels(ch) => channels.extend(ch),
-                    XmltvBatch::Programs(pr) => programs.extend(pr),
-                }
-                Ok(())
-            },
-        )
-        .map_err(|e| AppError::portal(format!("Failed to parse Xtream XMLTV: {e}")))?;
+        let (chunk_tx, chunk_rx) = mpsc::channel::<Result<Vec<u8>, AppError>>(8);
+        let (batch_tx, mut batch_rx) = mpsc::channel::<XmltvBatch>(8);
 
-        let src = source_url_label.to_string();
-        db.write("xtream-full-epg", move |conn, ctx| {
-            upsert_epg_batch(conn, ctx, &src, &channels, &programs, true)?;
-            Ok(())
-        })
-        .await?;
+        let parse_source = source_url_label.to_string();
+        let parse_content_type = stream.content_type.clone();
+        let parse_cancel = cancel.cloned();
+
+        let parse_handle = tokio::task::spawn_blocking(move || {
+            let reader = BufReader::new(ChannelChunkReader::new(chunk_rx));
+            let options = XmltvParseOptions {
+                source_url: Some(parse_source),
+                content_type: parse_content_type,
+                ..Default::default()
+            };
+            parse_xmltv_stream_with_options(reader, options, move |batch| {
+                if let Some(tok) = &parse_cancel {
+                    tok.check()?;
+                }
+                batch_tx.blocking_send(batch).map_err(|_| AppError::Cancelled {
+                    operation_id: parse_cancel
+                        .as_ref()
+                        .and_then(|t| t.operation_id().map(str::to_string)),
+                })
+            })
+        });
+
+        let pump_fut = async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = chunk_tx.closed() => break,
+                    res = stream.next_chunk() => match res {
+                        Ok(Some(chunk)) => {
+                            if !chunk.is_empty() && chunk_tx.send(Ok(chunk)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Ok(None) => break,
+                        Err(err) => {
+                            let _ = chunk_tx.send(Err(err.clone())).await;
+                            return Err(err);
+                        }
+                    }
+                }
+            }
+            Ok::<(), AppError>(())
+        };
+
+        let db_fut = async move {
+            let mut did_refresh = false;
+            while let Some(batch) = batch_rx.recv().await {
+                let refresh_source = !did_refresh;
+                did_refresh = true;
+                let src = source_url_label.to_string();
+                db.write("xtream-full-epg", move |conn, ctx| {
+                    match batch {
+                        XmltvBatch::Channels(ch) => {
+                            upsert_epg_batch(conn, ctx, &src, &ch, &[], refresh_source)?;
+                        }
+                        XmltvBatch::Programs(pr) => {
+                            upsert_epg_batch(conn, ctx, &src, &[], &pr, refresh_source)?;
+                        }
+                    }
+                    Ok(())
+                })
+                .await?;
+            }
+            Ok::<bool, AppError>(did_refresh)
+        };
+
+        let (pump_res, db_res) = tokio::join!(pump_fut, db_fut);
+        let join_res = parse_handle.await;
+
+        pump_res?;
+        let did_refresh = db_res?;
+        let parse_res = join_res
+            .map_err(|err| AppError::internal(format!("XMLTV parser task failed: {err}")))?;
+
+        let stats = match parse_res {
+            Ok(stats) => stats,
+            Err(ParserError::Callback(app_err @ AppError::Cancelled { .. })) => {
+                return Err(app_err);
+            }
+            Err(err) => {
+                return Err(AppError::portal(format!("Failed to parse Xtream XMLTV: {err}")));
+            }
+        };
+
+        if !did_refresh {
+            let src = source_url_label.to_string();
+            db.write("xtream-full-epg", move |conn, ctx| {
+                upsert_epg_batch(conn, ctx, &src, &[], &[], true)?;
+                Ok(())
+            })
+            .await?;
+        }
 
         Ok(stats)
     }
@@ -202,5 +284,62 @@ impl XtreamClient {
             src.stream_id,
             &src.container_extension,
         )
+    }
+}
+
+struct ChannelChunkReader {
+    rx: mpsc::Receiver<Result<Vec<u8>, AppError>>,
+    current: Vec<u8>,
+    offset: usize,
+    eof: bool,
+}
+
+impl ChannelChunkReader {
+    fn new(rx: mpsc::Receiver<Result<Vec<u8>, AppError>>) -> Self {
+        Self {
+            rx,
+            current: Vec::new(),
+            offset: 0,
+            eof: false,
+        }
+    }
+}
+
+impl Read for ChannelChunkReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        while self.offset >= self.current.len() {
+            if self.eof {
+                return Ok(0);
+            }
+            match self.rx.blocking_recv() {
+                Some(Ok(chunk)) => {
+                    if chunk.is_empty() {
+                        continue;
+                    }
+                    self.current = chunk;
+                    self.offset = 0;
+                }
+                Some(Err(err)) => {
+                    self.eof = true;
+                    return Err(std::io::Error::other(err.to_string()));
+                }
+                None => {
+                    self.eof = true;
+                    return Ok(0);
+                }
+            }
+        }
+        let avail = &self.current[self.offset..];
+        let n = avail.len().min(buf.len());
+        buf[..n].copy_from_slice(&avail[..n]);
+        self.offset += n;
+        if self.offset >= self.current.len() {
+            self.current.clear();
+            self.offset = 0;
+        }
+        Ok(n)
     }
 }

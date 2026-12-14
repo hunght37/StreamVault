@@ -1,5 +1,5 @@
 import { RotateCcw, Save } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, DialogShell } from '../../components/ui';
 import { setI18nLanguage } from '../../i18n';
@@ -70,6 +70,21 @@ export function SettingsPage() {
         [draft, savedSettings]
     );
 
+    const isDirtyRef = useRef(false);
+    const savedSettingsRef = useRef(savedSettings);
+    isDirtyRef.current = isDirty;
+    savedSettingsRef.current = savedSettings;
+
+    useEffect(() => {
+        return () => {
+            if (isDirtyRef.current) {
+                const target = savedSettingsRef.current;
+                applyDocumentTheme(target.theme, target.coverSize);
+                void setI18nLanguage(target.language);
+            }
+        };
+    }, []);
+
     const patchDraft = (patch: Partial<Settings>) => {
         setDraft((prev) => ({ ...prev, ...patch }));
     };
@@ -78,6 +93,8 @@ export function SettingsPage() {
         setSaving(true);
         try {
             const saved = await saveSettings(draft);
+            isDirtyRef.current = false;
+            savedSettingsRef.current = saved;
             setDraft(saved);
             pushToast({ message: t('SETTINGS.SETTINGS_SAVED'), variant: 'success' });
             return true;

@@ -107,7 +107,11 @@ export function DashboardPage() {
                         setActivePlaylist(item.playlistId);
                         navigate(
                             item.contentType === 'episode' ? 'series' : 'movies',
-                            String(item.contentXtreamId)
+                            String(
+                                item.contentType === 'episode'
+                                    ? (item.seriesXtreamId ?? item.contentXtreamId)
+                                    : item.contentXtreamId
+                            )
                         );
                     }}
                 />

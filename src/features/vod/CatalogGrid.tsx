@@ -44,7 +44,7 @@ export function CatalogGrid({
     const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
     const settings = useSettingsStore((s) => s.settings);
-    const parentalActive = useParentalStore((s) => s.status.active);
+    const parentalActive = useParentalStore((s) => Boolean(s.status?.active));
 
     const targetPlaylistId =
         explicitPlaylistId ?? activePlaylistId ?? playlists[0]?._id ?? null;
@@ -70,6 +70,7 @@ export function CatalogGrid({
     const [error, setError] = useState<string | null>(null);
 
     const scrollRef = useRef<HTMLDivElement>(null);
+    const requestIdRef = useRef(0);
     const [containerWidth, setContainerWidth] = useState(960);
 
     useEffect(() => {
@@ -117,12 +118,16 @@ export function CatalogGrid({
     }, [targetPlaylistId, categoryContentType, parentalActive]);
 
     const loadFirstPage = useCallback(async () => {
+        const requestId = ++requestIdRef.current;
         if (!targetPlaylistId) {
             setItems([]);
             setTotal(0);
+            setLoading(false);
+            setLoadingMore(false);
             return;
         }
         setLoading(true);
+        setLoadingMore(false);
         setError(null);
         try {
             const page = await getContentPage({
@@ -133,25 +138,37 @@ export function CatalogGrid({
                 limit: PAGE_LIMIT,
                 sortBy,
             });
+            if (requestId !== requestIdRef.current) {
+                return;
+            }
             setItems(page.items);
             setTotal(page.total);
         } catch (err) {
+            if (requestId !== requestIdRef.current) {
+                return;
+            }
             setError(err instanceof Error ? err.message : String(err));
             setItems([]);
             setTotal(0);
         } finally {
-            setLoading(false);
+            if (requestId === requestIdRef.current) {
+                setLoading(false);
+            }
         }
     }, [targetPlaylistId, itemContentType, selectedCategoryId, sortBy, parentalActive]);
 
     useEffect(() => {
         void loadFirstPage();
+        return () => {
+            requestIdRef.current += 1;
+        };
     }, [loadFirstPage]);
 
     const loadMore = useCallback(async () => {
         if (!targetPlaylistId || loading || loadingMore || items.length >= total) {
             return;
         }
+        const requestId = requestIdRef.current;
         setLoadingMore(true);
         try {
             const page = await getContentPage({
@@ -162,6 +179,9 @@ export function CatalogGrid({
                 limit: PAGE_LIMIT,
                 sortBy,
             });
+            if (requestId !== requestIdRef.current) {
+                return;
+            }
             setItems((prev) => {
                 const seen = new Set(prev.map((i) => i.id));
                 return [...prev, ...page.items.filter((i) => !seen.has(i.id))];
@@ -170,7 +190,9 @@ export function CatalogGrid({
         } catch {
             // Keep existing items on incremental fetch error
         } finally {
-            setLoadingMore(false);
+            if (requestId === requestIdRef.current) {
+                setLoadingMore(false);
+            }
         }
     }, [
         targetPlaylistId,

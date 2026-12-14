@@ -80,6 +80,32 @@ pub fn is_private_or_reserved_ipv6(ip: Ipv6Addr) -> bool {
     if (segs[0] & 0xffc0) == 0xfe80 {
         return true;
     }
+    // Deprecated site-local fec0::/10
+    if (segs[0] & 0xffc0) == 0xfec0 {
+        return true;
+    }
+    // NAT64 well-known prefix 64:ff9b::/96 and local-use 64:ff9b:1::/48
+    if segs[0] == 0x0064 && segs[1] == 0xff9b {
+        if segs[2..6] == [0, 0, 0, 0] || segs[2] == 0x0001 {
+            return true;
+        }
+    }
+    // 6to4 2002::/16
+    if segs[0] == 0x2002 {
+        return true;
+    }
+    // Teredo 2001::/32
+    if segs[0] == 0x2001 && segs[1] == 0x0000 {
+        return true;
+    }
+    // Benchmarking 2001:2::/48
+    if segs[0] == 0x2001 && segs[1] == 0x0002 && segs[2] == 0x0000 {
+        return true;
+    }
+    // Documentation 2001:db8::/32
+    if segs[0] == 0x2001 && segs[1] == 0x0db8 {
+        return true;
+    }
     // IPv4-mapped ::ffff:0:0/96
     if let Some(v4) = ip.to_ipv4_mapped() {
         return is_private_or_reserved_ipv4(v4);

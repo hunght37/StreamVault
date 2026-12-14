@@ -68,14 +68,28 @@ pub fn get_all_categories(
     playlist_id: &str,
     cat_type: XtreamContentType,
 ) -> DbResult<Vec<CategoryRow>> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, playlist_id, name, type, xtream_id, hidden, locked, provider_order
-             FROM categories
-             WHERE playlist_id = ?1 AND type = ?2
-             ORDER BY name COLLATE NOCASE",
-        )
-        .map_err(map_sqlite_err)?;
+    get_all_categories_filtered(conn, playlist_id, cat_type, false)
+}
+
+pub fn get_all_categories_filtered(
+    conn: &Connection,
+    playlist_id: &str,
+    cat_type: XtreamContentType,
+    parental_lock_active: bool,
+) -> DbResult<Vec<CategoryRow>> {
+    let lock_clause = if parental_lock_active {
+        "AND COALESCE(locked, 0) = 0"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "SELECT id, playlist_id, name, type, xtream_id, hidden, locked, provider_order
+         FROM categories
+         WHERE playlist_id = ?1 AND type = ?2
+           {lock_clause}
+         ORDER BY name COLLATE NOCASE"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
     let rows = stmt
         .query_map([playlist_id, cat_type.as_category_type()], map_category_row)
         .map_err(map_sqlite_err)?

@@ -165,13 +165,28 @@ async fn loopback_proxy_enforces_token_and_ssrf_policy() {
         resp.headers()
             .get("access-control-allow-origin")
             .and_then(|v| v.to_str().ok()),
-        Some("*")
+        Some("http://tauri.localhost")
     );
     assert_eq!(
         resp.headers()
             .get("access-control-allow-headers")
             .and_then(|v| v.to_str().ok()),
         Some("Range, Content-Type")
+    );
+
+    let allowed_origin_resp = client
+        .request(reqwest::Method::OPTIONS, &base)
+        .header("Origin", "http://127.0.0.1:1420")
+        .send()
+        .await
+        .expect("options preflight with allowed origin");
+    assert_eq!(allowed_origin_resp.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        allowed_origin_resp
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some("http://127.0.0.1:1420")
     );
 
     proxy.stop().await;
@@ -213,7 +228,7 @@ async fn loopback_proxy_forwards_headers_range_redirects_and_cors() {
         resp.headers()
             .get("access-control-allow-origin")
             .and_then(|v| v.to_str().ok()),
-        Some("*")
+        Some("http://tauri.localhost")
     );
     assert_eq!(
         resp.headers()

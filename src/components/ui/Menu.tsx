@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react';
 import {
+    useCallback,
     useEffect,
     useLayoutEffect,
     useRef,
@@ -63,12 +64,15 @@ export function Menu({
 }: MenuProps) {
     const [internalOpen, setInternalOpen] = useState(false);
     const isOpen = controlledOpen ?? internalOpen;
-    const setOpen = (next: boolean) => {
-        if (controlledOpen === undefined) {
-            setInternalOpen(next);
-        }
-        onOpenChange?.(next);
-    };
+    const setOpen = useCallback(
+        (next: boolean) => {
+            if (controlledOpen === undefined) {
+                setInternalOpen(next);
+            }
+            onOpenChange?.(next);
+        },
+        [controlledOpen, onOpenChange]
+    );
 
     const containerRef = useRef<HTMLDivElement>(null);
     const acquireNativeHwndHide = usePlayerStore((s) => s.acquireNativeHwndHide);
@@ -108,7 +112,7 @@ export function Menu({
             window.removeEventListener('mousedown', handlePointerDown);
             window.removeEventListener('keydown', handleKeyDown);
         };
-    });
+    }, [isOpen, setOpen]);
 
     const hasRadio = items.some(
         (entry) => entry.type !== 'divider' && entry.type !== 'label' && entry.role === 'menuitemradio'

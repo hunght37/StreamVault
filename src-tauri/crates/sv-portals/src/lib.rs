@@ -26,7 +26,10 @@ pub mod xtream_ops;
 pub mod xtream_timezone;
 pub mod xtream_urls;
 
-pub use http::{PortalCancelToken, PortalHttpClient, PortalHttpResponse, PortalRequestOptions};
+pub use http::{
+    PortalCancelToken, PortalHttpBytesResponse, PortalHttpClient, PortalHttpResponse,
+    PortalHttpStream, PortalRequestOptions,
+};
 pub use resolver::PortalStreamResolverImpl;
 pub use stalker::{normalize_watchdog_seconds, StalkerClient, STALKER_WATCHDOG_DEFAULT_SECONDS};
 pub use stalker_discovery::{

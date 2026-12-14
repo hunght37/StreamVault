@@ -72,6 +72,17 @@ where
                 continue;
             }
         }
+        if file.get("protocol").and_then(|v| v.as_str()) == Some("custom") {
+            let raw_id = value_to_string(file.get("id")).unwrap_or_default();
+            let file_id = raw_id.trim();
+            if let Ok(n) = file_id.parse::<u64>() {
+                if n > 0 && !file_id.starts_with('0') {
+                    return Ok(format!("/media/file_{file_id}.mpg"));
+                }
+            }
+            continue;
+        }
+
         let Some(cmd) = file
             .get("cmd")
             .and_then(|v| v.as_str())
@@ -80,16 +91,6 @@ where
         else {
             continue;
         };
-
-        if file.get("protocol").and_then(|v| v.as_str()) == Some("custom") {
-            let file_id = value_to_string(file.get("id")).unwrap_or_default();
-            if let Ok(n) = file_id.parse::<u64>() {
-                if n > 0 && !file_id.starts_with('0') {
-                    return Ok(format!("/media/file_{file_id}.mpg"));
-                }
-            }
-            continue;
-        }
         return Ok(cmd.to_string());
     }
 

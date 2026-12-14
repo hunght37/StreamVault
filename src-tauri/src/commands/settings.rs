@@ -133,7 +133,9 @@ pub async fn get_parental_status(state: State<'_, AppState>) -> Result<ParentalS
 
 #[tauri::command]
 pub async fn reset_app_data(state: State<'_, AppState>) -> Result<(), AppError> {
+    state.stop_all_stalker_watchdogs();
     state.mpv.dispose_all();
+    state.wgl.dispose_all();
     let _ = state.external_player.close_external_player(None);
     state.remote_server.stop().await;
     state.dvr_manager.shutdown().await;

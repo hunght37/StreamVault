@@ -177,7 +177,6 @@ export const toggleFavorite = (
 export const listFavorites = (params?: {
     playlistId?: string;
     contentType?: string;
-    includeLocked?: boolean;
     limit?: number;
 }): Promise<FavoriteRow[]> =>
     tauriInvoke<FavoriteRow[]>('list_favorites', params ?? {});

@@ -5,8 +5,11 @@ use quick_xml::Reader;
 use sv_core::{AppError, EpgChannel, EpgDisplayName, EpgIcon, EpgProgram};
 
 use crate::error::ParserError;
-use crate::xmltv_decode::{open_xmltv_decoder, XmltvParseOptions};
+use crate::xmltv_decode::{open_xmltv_decoder, DecompressionLimitError, XmltvParseOptions};
 use crate::xmltv_time::{parse_xmltv_date, parse_xmltv_epoch};
+
+const MAX_XMLTV_ELEMENT_TEXT_BYTES: usize = 1024 * 1024;
+const XMLTV_SCRATCH_SHRINK_CAP: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum XmltvBatch {
@@ -93,6 +96,29 @@ where
         }
         Ok(())
     }
+
+    fn push_text_capped(&mut self, text: &str) {
+        let remaining = MAX_XMLTV_ELEMENT_TEXT_BYTES.saturating_sub(self.text_buf.len());
+        if remaining == 0 || text.is_empty() {
+            return;
+        }
+        if text.len() <= remaining {
+            self.text_buf.push_str(text);
+        } else {
+            let mut end = remaining;
+            while end > 0 && !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            self.text_buf.push_str(&text[..end]);
+        }
+    }
+
+    fn clear_text_buf(&mut self) {
+        self.text_buf.clear();
+        if self.text_buf.capacity() > XMLTV_SCRATCH_SHRINK_CAP {
+            self.text_buf.shrink_to(XMLTV_SCRATCH_SHRINK_CAP);
+        }
+    }
 }
 
 fn parse_xmltv_inner<R, F>(
@@ -128,6 +154,9 @@ where
     let mut buf = Vec::with_capacity(4096);
     loop {
         buf.clear();
+        if buf.capacity() > XMLTV_SCRATCH_SHRINK_CAP {
+            buf.shrink_to(XMLTV_SCRATCH_SHRINK_CAP);
+        }
         match xml.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => handle_start(&xml, e, false, &mut state)?,
             Ok(Event::Empty(ref e)) => handle_start(&xml, e, true, &mut state)?,
@@ -136,7 +165,7 @@ where
                     let text = e
                         .unescape()
                         .map_err(|err| ParserError::Malformed(err.to_string()))?;
-                    state.text_buf.push_str(&text);
+                    state.push_text_capped(&text);
                 }
             }
             Ok(Event::CData(e)) => {
@@ -145,13 +174,20 @@ where
                         .decoder()
                         .decode(&e)
                         .map_err(|err| ParserError::Malformed(err.to_string()))?;
-                    state.text_buf.push_str(&text);
+                    state.push_text_capped(&text);
                 }
             }
             Ok(Event::End(ref e)) => handle_end(e.name().as_ref(), &mut state)?,
             Ok(Event::Eof) => break,
             Ok(_) => {}
             Err(quick_xml::Error::Io(io_err)) => {
+                if io_err
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<DecompressionLimitError>())
+                    .is_some()
+                {
+                    return Err(ParserError::Decompression(io_err.to_string()));
+                }
                 return Err(ParserError::Io(std::io::Error::new(
                     io_err.kind(),
                     io_err.to_string(),
@@ -173,7 +209,7 @@ fn handle_start<R: BufRead, F: FnMut(XmltvBatch) -> Result<(), AppError>>(
     state: &mut ParseState<'_, F>,
 ) -> Result<(), ParserError> {
     let name = e.name();
-    state.text_buf.clear();
+    state.clear_text_buf();
 
     match name.as_ref() {
         b"channel" => {
@@ -288,7 +324,7 @@ fn handle_end<F: FnMut(XmltvBatch) -> Result<(), AppError>>(
         }
     }
 
-    state.text_buf.clear();
+    state.clear_text_buf();
     Ok(())
 }
 

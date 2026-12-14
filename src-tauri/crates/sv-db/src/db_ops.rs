@@ -74,6 +74,18 @@ impl DbHandle {
         .await
     }
 
+    pub async fn get_all_categories(
+        &self,
+        playlist_id: String,
+        cat_type: XtreamContentType,
+    ) -> DbResult<Vec<CategoryRow>> {
+        let locked = self.is_parental_lock_active();
+        self.read(move |conn| {
+            repos::categories::get_all_categories_filtered(conn, &playlist_id, cat_type, locked)
+        })
+        .await
+    }
+
     pub async fn set_category_locks(
         &self,
         playlist_id: String,
@@ -152,7 +164,6 @@ impl DbHandle {
         &self,
         playlist_id: Option<String>,
         content_type: Option<String>,
-        include_locked: bool,
         limit: usize,
     ) -> DbResult<Vec<FavoriteRow>> {
         let locked = self.is_parental_lock_active();
@@ -161,7 +172,7 @@ impl DbHandle {
                 conn,
                 playlist_id.as_deref(),
                 content_type.as_deref(),
-                include_locked,
+                false,
                 locked,
                 limit,
             )

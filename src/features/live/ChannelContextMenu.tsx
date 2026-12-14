@@ -80,7 +80,7 @@ export function ChannelContextMenu({
             trigger={(props) => (
                 <button
                     type="button"
-                    aria-label={`${channel.name} actions`}
+                    aria-label={t('CHANNELS.CHANNEL_ACTIONS', { name: channel.name })}
                     {...props}
                     className="w-7 h-7 rounded-[var(--app-radius-md)] inline-flex items-center justify-center text-[var(--app-muted-color)] hover:bg-[var(--app-hover-overlay)] hover:text-[var(--app-heading-color)] cursor-pointer bg-transparent border-0"
                 >

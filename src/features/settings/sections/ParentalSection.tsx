@@ -57,7 +57,10 @@ export function ParentalSection({ draft, onChange }: SettingsSectionProps) {
     const handleLockNow = async () => {
         try {
             await lockNow();
-            pushToast({ message: t('PARENTAL_LOCK.STATUS_LOCKED'), variant: 'info' });
+            pushToast({
+                message: t('SETTINGS.PARENTAL_LOCK.STATUS_LOCKED'),
+                variant: 'info',
+            });
         } catch (err) {
             pushToast({
                 message: err instanceof Error ? err.message : String(err),

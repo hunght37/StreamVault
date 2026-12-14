@@ -121,6 +121,7 @@ pub fn upsert_epg_batch(
     for chunk in programs.chunks(BATCH_SIZE) {
         ctx.check_cancelled()?;
         let tx = conn.transaction().map_err(map_sqlite_err)?;
+        let mut chunk_inserted = 0usize;
         {
             let mut ins_prog = tx
                 .prepare_cached(
@@ -131,7 +132,7 @@ pub fn upsert_epg_batch(
                 .map_err(map_sqlite_err)?;
             for p in chunk {
                 let effective_src = p.source_url.as_deref().unwrap_or(source_url);
-                let _ = ins_prog.execute(params![
+                match ins_prog.execute(params![
                     p.channel,
                     p.start,
                     p.stop,
@@ -142,11 +143,18 @@ pub fn upsert_epg_batch(
                     p.rating,
                     p.episode_num,
                     effective_src,
-                ]);
+                ]) {
+                    Ok(changed) => {
+                        chunk_inserted += changed;
+                    }
+                    Err(rusqlite::Error::SqliteFailure(err, _))
+                        if err.code == rusqlite::ErrorCode::ConstraintViolation => {}
+                    Err(err) => return Err(map_sqlite_err(err)),
+                }
             }
         }
         tx.commit().map_err(map_sqlite_err)?;
-        prog_count += chunk.len();
+        prog_count += chunk_inserted;
         ctx.report_progress("saving-epg-programs", prog_count as u64, Some(total_progs));
     }
 

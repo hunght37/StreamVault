@@ -17,7 +17,9 @@ use crate::ffi::{
 };
 use crate::mpv_node::{parse_chapter_list, parse_track_list};
 use crate::power_save::PowerSaveGuard;
-use crate::types::{MpvErrorOrigin, MpvSessionSnapshot, MpvSessionStatus, MpvStreamStats};
+use crate::types::{
+    MpvErrorOrigin, MpvReconnectInfo, MpvSessionSnapshot, MpvSessionStatus, MpvStreamStats,
+};
 
 const SNAPSHOT_THROTTLE: Duration = Duration::from_millis(120);
 
@@ -71,11 +73,13 @@ pub fn run_event_loop(
     tx: broadcast::Sender<MpvSessionSnapshot>,
     stop_flag: Arc<AtomicBool>,
     power_save: Option<Arc<PowerSaveGuard>>,
+    auto_reconnect: bool,
 ) {
     let mut last_emit = Instant::now() - SNAPSHOT_THROTTLE;
     let mut dirty = false;
     let mut frame_drops: i64 = 0;
     let mut decoder_drops: i64 = 0;
+    let mut reconnect_attempt: u32 = 0;
 
     while !stop_flag.load(Ordering::Acquire) {
         // SAFETY: Single dedicated event-loop thread calling `mpv_wait_event`.
@@ -92,6 +96,10 @@ pub fn run_event_loop(
                     snap.status = MpvSessionStatus::Loading;
                     snap.error = None;
                     snap.error_origin = None;
+                    if !auto_reconnect {
+                        reconnect_attempt = 0;
+                        snap.reconnect = None;
+                    }
                     dirty = true;
                 }
             }
@@ -100,12 +108,16 @@ pub fn run_event_loop(
                     if snap.status == MpvSessionStatus::Loading {
                         snap.status = MpvSessionStatus::Playing;
                     }
+                    reconnect_attempt = 0;
+                    snap.reconnect = None;
                     dirty = true;
                 }
             }
             MPV_EVENT_END_FILE if !ev.data.is_null() => {
                 let end = unsafe { &*(ev.data as *const mpv_event_end_file) };
                 if let Ok(mut snap) = snapshot.lock() {
+                    reconnect_attempt = 0;
+                    snap.reconnect = None;
                     match end.reason {
                         MPV_END_FILE_REASON_EOF => snap.status = MpvSessionStatus::Ended,
                         MPV_END_FILE_REASON_STOP => snap.status = MpvSessionStatus::Idle,
@@ -128,6 +140,24 @@ pub fn run_event_loop(
                         snap.error = Some(redact_error(&txt));
                         snap.error_origin = Some(MpvErrorOrigin::Engine);
                         dirty = true;
+                    }
+                } else if auto_reconnect {
+                    if let Some(txt) = unsafe { cstr_opt(msg.text) } {
+                        if let Some(delay_ms) = parse_lavf_reconnect_delay_ms(&txt) {
+                            reconnect_attempt = reconnect_attempt.saturating_add(1);
+                            let now_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis() as u64)
+                                .unwrap_or(0);
+                            if let Ok(mut snap) = snapshot.lock() {
+                                snap.reconnect = Some(MpvReconnectInfo {
+                                    attempt: reconnect_attempt,
+                                    max_attempts: 5,
+                                    next_attempt_at_ms: now_ms.saturating_add(delay_ms),
+                                });
+                                dirty = true;
+                            }
+                        }
                     }
                 }
             }
@@ -301,4 +331,19 @@ unsafe fn apply_stat_property(
         }
         _ => {}
     }
+}
+
+fn parse_lavf_reconnect_delay_ms(msg: &str) -> Option<u64> {
+    let lower = msg.to_ascii_lowercase();
+    if !lower.contains("will reconnect") {
+        return None;
+    }
+    let seconds = lower
+        .split(" in ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|num| num.parse::<u64>().ok())
+        .unwrap_or(1)
+        .min(5);
+    Some(seconds.saturating_mul(1000))
 }

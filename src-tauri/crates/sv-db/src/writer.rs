@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -151,6 +151,7 @@ type WriteTask = Box<dyn FnOnce(&mut Connection, &mut OperationContext) + Send +
 
 enum WriterMessage {
     Execute {
+        seq: u64,
         op_id: String,
         cancel_flag: Arc<AtomicBool>,
         task: WriteTask,
@@ -160,10 +161,24 @@ enum WriterMessage {
     },
 }
 
+type ActiveOpsMap = HashMap<String, Vec<(u64, Arc<AtomicBool>)>>;
+
+fn remove_active_op(active_ops: &Mutex<ActiveOpsMap>, op_id: &str, seq: u64) {
+    if let Ok(mut map) = active_ops.lock() {
+        if let Some(entries) = map.get_mut(op_id) {
+            entries.retain(|(entry_seq, _)| *entry_seq != seq);
+            if entries.is_empty() {
+                map.remove(op_id);
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct WriterHandle {
     tx: mpsc::UnboundedSender<WriterMessage>,
-    active_ops: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    active_ops: Arc<Mutex<ActiveOpsMap>>,
+    next_seq: Arc<AtomicU64>,
     progress_cb: Option<ProgressCallback>,
     thread: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
@@ -185,8 +200,7 @@ impl WriterHandle {
         run_migrations(&mut conn)?;
 
         let (tx, mut rx) = mpsc::unbounded_channel::<WriterMessage>();
-        let active_ops: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> =
-            Arc::new(Mutex::new(HashMap::new()));
+        let active_ops: Arc<Mutex<ActiveOpsMap>> = Arc::new(Mutex::new(HashMap::new()));
         let active_ops_thread = Arc::clone(&active_ops);
         let progress_cb_thread = progress_cb.clone();
 
@@ -196,6 +210,7 @@ impl WriterHandle {
                 while let Some(msg) = rx.blocking_recv() {
                     match msg {
                         WriterMessage::Execute {
+                            seq,
                             op_id,
                             cancel_flag,
                             task,
@@ -207,9 +222,7 @@ impl WriterHandle {
                             );
                             task(&mut conn, &mut ctx);
                             ctx.flush_progress();
-                            if let Ok(mut map) = active_ops_thread.lock() {
-                                map.remove(&op_id);
-                            }
+                            remove_active_op(&active_ops_thread, &op_id, seq);
                         }
                         WriterMessage::Shutdown { ack } => {
                             let _ = conn.execute_batch("PRAGMA optimize;");
@@ -223,6 +236,7 @@ impl WriterHandle {
         Ok(Self {
             tx,
             active_ops,
+            next_seq: Arc::new(AtomicU64::new(1)),
             progress_cb,
             thread: Arc::new(Mutex::new(Some(handle))),
         })
@@ -238,13 +252,16 @@ impl WriterHandle {
         R: Send + 'static,
     {
         let op_id = op_id.into();
+        let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
         let cancel_flag = Arc::new(AtomicBool::new(false));
         {
             let mut map = self
                 .active_ops
                 .lock()
                 .map_err(|_| AppError::internal("writer cancel registry poisoned"))?;
-            map.insert(op_id.clone(), Arc::clone(&cancel_flag));
+            map.entry(op_id.clone())
+                .or_default()
+                .push((seq, Arc::clone(&cancel_flag)));
         }
 
         let (res_tx, res_rx) = oneshot::channel::<DbResult<R>>();
@@ -265,15 +282,14 @@ impl WriterHandle {
         if self
             .tx
             .send(WriterMessage::Execute {
+                seq,
                 op_id,
                 cancel_flag,
                 task,
             })
             .is_err()
         {
-            if let Ok(mut map) = active_ops_cleanup.lock() {
-                map.remove(&op_id_for_cleanup);
-            }
+            remove_active_op(&active_ops_cleanup, &op_id_for_cleanup, seq);
             return Err(AppError::database("database writer thread has stopped"));
         }
 
@@ -284,9 +300,13 @@ impl WriterHandle {
 
     pub fn cancel_operation(&self, op_id: &str) -> bool {
         if let Ok(map) = self.active_ops.lock() {
-            if let Some(flag) = map.get(op_id) {
-                flag.store(true, Ordering::Relaxed);
-                return true;
+            if let Some(entries) = map.get(op_id) {
+                if !entries.is_empty() {
+                    for (_, flag) in entries {
+                        flag.store(true, Ordering::Relaxed);
+                    }
+                    return true;
+                }
             }
         }
         false

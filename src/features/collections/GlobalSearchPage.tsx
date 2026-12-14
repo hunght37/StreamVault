@@ -3,9 +3,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, StateView } from '../../components/ui';
 import { globalSearch, toggleFavorite } from '../../ipc/tauriBridge';
-import { useNavigationStore, usePlayerStore, useToastStore } from '../../state';
+import {
+    useNavigationStore,
+    useParentalStore,
+    usePlayerStore,
+    useSettingsStore,
+    useSourcesStore,
+    useToastStore,
+} from '../../state';
 import type { GlobalSearchResult, SearchSource } from '../../types';
 import { foldSearchText } from '../../utils';
+import {
+    resolveCollectionPlayback,
+    resolveCollectionPlaybackSync,
+} from './resolveCollectionPlayback';
 import { SearchResultCard } from './SearchResultCard';
 
 const PAGE_SIZE = 24;
@@ -16,6 +27,9 @@ export function GlobalSearchPage() {
     const { t } = useTranslation();
     const navSearchQuery = useNavigationStore((s) => s.searchQuery);
     const setNavSearchQuery = useNavigationStore((s) => s.setSearchQuery);
+    const playlists = useSourcesStore((s) => s.playlists);
+    const streamFormat = useSettingsStore((s) => s.settings.streamFormat);
+    const parentalActive = useParentalStore((s) => Boolean(s.status?.active));
     const requestPlayback = usePlayerStore((s) => s.requestPlayback);
     const pushToast = useToastStore((s) => s.pushToast);
 
@@ -61,7 +75,7 @@ export function GlobalSearchPage() {
                 setLoading(false);
             }
         },
-        [sources, types]
+        [sources, types, parentalActive]
     );
 
     useEffect(() => {
@@ -85,23 +99,73 @@ export function GlobalSearchPage() {
         );
     };
 
-    const handlePlay = (item: GlobalSearchResult) => {
+    const handlePlay = async (item: GlobalSearchResult) => {
         const isLive = item.contentType === 'live';
-        requestPlayback({
-            streamUrl: item.streamUrl ?? item.directSource ?? '',
-            title: item.title,
-            isLive,
+        const contentType = isLive
+            ? 'live'
+            : item.contentType === 'series'
+              ? 'episode'
+              : 'vod';
+        const source = {
             playlistId: item.playlistId,
-            contentId: item.contentId,
+            title: item.title,
+            contentType,
             xtreamId: item.xtreamId,
-            contentType: isLive
-                ? 'live'
-                : item.contentType === 'series'
-                  ? 'episode'
-                  : 'vod',
-            posterUrl: item.posterUrl,
-            epgChannelId: item.epgChannelId,
-        });
+            contentId: item.contentId,
+            directSource: item.directSource,
+            streamUrl: item.streamUrl,
+            sourceType: item.sourceType,
+            channel: item.channel,
+        } as const;
+        const dispatchPlayback = (resolved: {
+            streamUrl: string;
+            headers?: Record<string, string>;
+            drm?: import('../../types').ChannelDrm;
+        }) => {
+            requestPlayback({
+                streamUrl: resolved.streamUrl,
+                title: item.title,
+                headers: resolved.headers,
+                drm: resolved.drm,
+                isLive,
+                playlistId: item.playlistId,
+                contentId: item.contentId,
+                xtreamId: item.xtreamId,
+                contentType,
+                posterUrl: item.posterUrl,
+                epgChannelId: item.epgChannelId,
+            });
+        };
+
+        const syncResolved = resolveCollectionPlaybackSync(
+            source,
+            playlists,
+            streamFormat
+        );
+        if (syncResolved?.streamUrl) {
+            dispatchPlayback(syncResolved);
+            return;
+        }
+        try {
+            const resolved = await resolveCollectionPlayback(
+                source,
+                playlists,
+                streamFormat
+            );
+            if (!resolved?.streamUrl) {
+                pushToast({
+                    message: t('EMBEDDED_MPV.PLAYER.PLAYBACK_FAILED'),
+                    variant: 'danger',
+                });
+                return;
+            }
+            dispatchPlayback(resolved);
+        } catch (err) {
+            pushToast({
+                message: err instanceof Error ? err.message : String(err),
+                variant: 'danger',
+            });
+        }
     };
 
     const handleToggleFavorite = async (item: GlobalSearchResult) => {
@@ -263,7 +327,7 @@ export function GlobalSearchPage() {
                                     key={key}
                                     item={item}
                                     isFavorite={Boolean(favoritedKeys[key])}
-                                    onPlay={handlePlay}
+                                    onPlay={(target) => void handlePlay(target)}
                                     onToggleFavorite={(target) =>
                                         void handleToggleFavorite(target)
                                     }

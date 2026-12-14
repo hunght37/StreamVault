@@ -210,12 +210,15 @@ fn canonical_or_abs(path: &Path) -> PathBuf {
 /// Extracts the normalized lowercase host from an HTTP(S) or stream URL.
 pub fn extract_url_host(raw_url: &str) -> Option<String> {
     let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
     let after_scheme = trimmed
         .split_once("://")
         .map(|(_, rest)| rest)
         .unwrap_or(trimmed);
     let authority = after_scheme
-        .split(['/', '?', '#'])
+        .split(['/', '\\', '?', '#'])
         .next()
         .unwrap_or("");
     let host_port = authority
@@ -245,15 +248,18 @@ pub fn is_trusted_insecure_tls_host(url: &str, trusted_hosts: &[String]) -> bool
     let Some(url_host) = extract_url_host(url) else {
         return false;
     };
+    if url_host.contains('*') {
+        return false;
+    }
     trusted_hosts.iter().any(|entry| {
-        let Some(pattern) = extract_url_host(entry) else {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() || trimmed.contains('*') {
+            return false;
+        }
+        let Some(host) = extract_url_host(trimmed) else {
             return false;
         };
-        if let Some(suffix) = pattern.strip_prefix("*.") {
-            url_host == suffix || url_host.ends_with(&format!(".{suffix}"))
-        } else {
-            url_host == pattern
-        }
+        !host.contains('*') && url_host == host
     })
 }
 
@@ -279,6 +285,15 @@ pub fn build_session_init_options(
     cacert_path: Option<&Path>,
     extra_options: Option<&str>,
 ) -> (Vec<(String, String)>, FilteredExtraOptions) {
+    build_session_init_options_with_reconnect(hwdec, cacert_path, extra_options, true)
+}
+
+pub fn build_session_init_options_with_reconnect(
+    hwdec: Option<&str>,
+    cacert_path: Option<&Path>,
+    extra_options: Option<&str>,
+    auto_reconnect: bool,
+) -> (Vec<(String, String)>, FilteredExtraOptions) {
     let mut options = Vec::new();
     let hwdec_value = hwdec
         .map(str::trim)
@@ -287,6 +302,9 @@ pub fn build_session_init_options(
     options.push(("hwdec".to_string(), hwdec_value.to_string()));
 
     for (key, val) in EMBEDDED_MPV_NETWORK_DEFAULT_OPTIONS {
+        if key == "demuxer-lavf-o" && !auto_reconnect {
+            continue;
+        }
         options.push((key.to_string(), val.to_string()));
     }
 

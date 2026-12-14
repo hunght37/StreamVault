@@ -36,6 +36,15 @@ pub const DOWNLOAD_ARCHIVE_FINALIZATIONS_SQL: &str = "CREATE TABLE IF NOT EXISTS
     proof TEXT NOT NULL
 )";
 
+pub fn download_archive_finalizations_table_sql(table_name: &str) -> String {
+    format!(
+        "CREATE TABLE IF NOT EXISTS {table_name} (
+    download_id INTEGER PRIMARY KEY REFERENCES downloads(id) ON DELETE CASCADE,
+    proof TEXT NOT NULL
+)"
+    )
+}
+
 pub const DOWNLOADS_CATCHUP_INDEX_SQL: &str = "CREATE UNIQUE INDEX IF NOT EXISTS downloads_catchup_unique
     ON downloads(xtream_id, playlist_id, programme_start) WHERE content_type = 'catchup'";
 

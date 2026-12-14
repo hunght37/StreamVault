@@ -1,21 +1,22 @@
 import { Suspense, lazy, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StateView } from '../../components/ui';
-import { recordRecentlyViewed, stalkerCreateLink } from '../../ipc/tauriBridge';
+import {
+    recordRecentlyViewed,
+    stalkerCreateLink,
+} from '../../ipc/tauriBridge';
 import {
     useNavigationStore,
     usePlayerStore,
+    useSettingsStore,
     useSourcesStore,
     useToastStore,
     type WorkspaceRoute,
 } from '../../state';
-import type {
-    ContentRow,
-    EpgProgram,
-    GlobalSearchResult,
-    Playlist,
-} from '../../types';
+import type { ContentRow, EpgProgram, GlobalSearchResult } from '../../types';
 import { buildXtreamLiveStreamUrl, type LiveChannelItem } from '../live/types';
+import { searchHitToContentRow } from './routeHelpers';
+import { useRouteSync, type SelectedMedia } from './useRouteSync';
 
 const DashboardPage = lazy(() =>
     import('../dashboard/DashboardPage').then((m) => ({
@@ -85,35 +86,17 @@ const SettingsPage = lazy(() =>
     }))
 );
 
-interface SelectedMedia {
-    item: ContentRow;
-    playlist: Playlist;
-}
-
-function searchHitToContentRow(hit: GlobalSearchResult): ContentRow {
-    return {
-        id: hit.contentId ?? (Number(hit.id) || 0),
-        categoryId: hit.categoryId ?? 0,
-        title: hit.title,
-        rating: hit.rating,
-        added: hit.added,
-        posterUrl: hit.posterUrl,
-        epgChannelId: hit.epgChannelId,
-        tvArchive: hit.tvArchive,
-        tvArchiveDuration: hit.tvArchiveDuration,
-        directSource: hit.directSource ?? hit.streamUrl,
-        xtreamId: hit.xtreamId ?? (Number(hit.id) || 0),
-        type: hit.contentType,
-    };
-}
-
 export function AppRouteView({ route }: { route: WorkspaceRoute }) {
     const { t } = useTranslation();
     const navigate = useNavigationStore((s) => s.navigate);
+    const routeParam = useNavigationStore((s) => s.current.param);
+    const settings = useSettingsStore((s) => s.settings);
     const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
     const playerOpen = usePlayerStore((s) => s.playerOpen);
     const playbackTarget = usePlayerStore((s) => s.playbackTarget);
+    const nextTarget = usePlayerStore((s) => s.nextTarget);
+    const setNextTarget = usePlayerStore((s) => s.setNextTarget);
     const requestPlayback = usePlayerStore((s) => s.requestPlayback);
     const pushToast = useToastStore((s) => s.pushToast);
 
@@ -123,6 +106,25 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
         null
     );
     const [selectedActorId, setSelectedActorId] = useState<number | null>(null);
+
+    const activePlaylist =
+        playlists.find((p) => p._id === activePlaylistId) ?? playlists[0] ?? null;
+
+    const clearActor = useCallback(() => setSelectedActorId(null), []);
+
+    useRouteSync({
+        route,
+        routeParam,
+        activePlaylist,
+        playlists,
+        playerOpen,
+        playbackTarget,
+        settings,
+        setNextTarget,
+        onSelectVod: setSelectedVod,
+        onSelectSeries: setSelectedSeries,
+        onClearActor: clearActor,
+    });
 
     const handlePlayChannel = useCallback(
         async (ch: LiveChannelItem) => {
@@ -271,10 +273,13 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
                 return (
                     <LiveLayout
                         activeChannelId={activeLiveId}
+                        selectedChannelParam={routeParam}
+                        onChannelParamConsumed={() => navigate('live')}
                         onPlayChannel={(ch) => void handlePlayChannel(ch)}
                         playerSlot={
                             playerOpen && playbackTarget ? (
                                 <PlayerStage
+                                    nextTarget={nextTarget}
                                     onSelectLiveChannel={
                                         handleSelectLiveContentRow
                                     }
@@ -288,7 +293,12 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
                     <VodDetailPage
                         item={selectedVod.item}
                         playlist={selectedVod.playlist}
-                        onBack={() => setSelectedVod(null)}
+                        onBack={() => {
+                            setSelectedVod(null);
+                            if (routeParam) {
+                                navigate('movies');
+                            }
+                        }}
                         onSelectActor={setSelectedActorId}
                     />
                 ) : (
@@ -305,7 +315,12 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
                     <SeriesDetailPage
                         item={selectedSeries.item}
                         playlist={selectedSeries.playlist}
-                        onBack={() => setSelectedSeries(null)}
+                        onBack={() => {
+                            setSelectedSeries(null);
+                            if (routeParam) {
+                                navigate('series');
+                            }
+                        }}
                         onSelectActor={setSelectedActorId}
                     />
                 ) : (
@@ -319,8 +334,18 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
                 );
             case 'epg':
                 return <EpgPage onPlayCatchup={handlePlayCatchup} />;
-            case 'discover':
-                return <DiscoverPage onSelectMatch={openSearchMatch} />;
+            case 'discover': {
+                const seedTmdbId =
+                    routeParam && Number(routeParam) > 0
+                        ? Number(routeParam)
+                        : undefined;
+                return (
+                    <DiscoverPage
+                        seedTmdbId={seedTmdbId}
+                        onSelectMatch={openSearchMatch}
+                    />
+                );
+            }
             case 'multiview':
                 return <MultiviewManager onExit={() => navigate('live')} />;
             case 'favorites':
@@ -353,7 +378,7 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
             }
         >
             {renderContent()}
-            {showOverlayPlayer ? <PlayerStage /> : null}
+            {showOverlayPlayer ? <PlayerStage nextTarget={nextTarget} /> : null}
         </Suspense>
     );
 }

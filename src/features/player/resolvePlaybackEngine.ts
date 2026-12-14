@@ -25,7 +25,7 @@ export function resolvePlaybackEngine(
     settings: Settings,
     multiviewActive = false
 ): ResolvedPlaybackEngine {
-    if (isClearKeyTarget(target)) {
+    if (isClearKeyTarget(target) || (target.drm && !target.drm.supported)) {
         return 'shaka-web';
     }
     if (multiviewActive || settings.embeddedMpvFrameCopy) {

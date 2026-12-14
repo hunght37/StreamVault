@@ -57,7 +57,7 @@ fn visit_value(value: &Value, depth: usize) -> Value {
             let mut out = Map::new();
             for (k, v) in map.iter().take(DEFAULT_MAX_OBJECT_KEYS) {
                 if is_sensitive_key(k) {
-                    out.insert(k.clone(), Value::String(REDACTED_VALUE.to_string()));
+                    out.insert(k.clone(), redact_sensitive_value(v, depth + 1));
                 } else {
                     out.insert(k.clone(), visit_value(v, depth + 1));
                 }
@@ -93,6 +93,47 @@ fn visit_string(input: &str, depth: usize) -> String {
     }
     let pairs_redacted = redact_embedded_pairs(input);
     truncate_string(&redact_embedded_urls(&pairs_redacted, depth))
+}
+
+fn redact_sensitive_value(value: &Value, depth: usize) -> Value {
+    match value {
+        Value::Array(items) => {
+            if depth >= DEFAULT_MAX_DEPTH {
+                return Value::String(MAX_DEPTH_VALUE.to_string());
+            }
+            let mut out: Vec<Value> = items
+                .iter()
+                .take(DEFAULT_MAX_ARRAY_ITEMS)
+                .map(|item| redact_sensitive_value(item, depth + 1))
+                .collect();
+            if items.len() > DEFAULT_MAX_ARRAY_ITEMS {
+                out.push(Value::String(format!(
+                    "[Truncated {} items]",
+                    items.len() - DEFAULT_MAX_ARRAY_ITEMS
+                )));
+            }
+            Value::Array(out)
+        }
+        Value::Object(map) => {
+            if depth >= DEFAULT_MAX_DEPTH {
+                return Value::String(MAX_DEPTH_VALUE.to_string());
+            }
+            let mut out = Map::new();
+            for (k, v) in map.iter().take(DEFAULT_MAX_OBJECT_KEYS) {
+                out.insert(k.clone(), redact_sensitive_value(v, depth + 1));
+            }
+            if map.len() > DEFAULT_MAX_OBJECT_KEYS {
+                out.insert(
+                    "__truncatedKeys".to_string(),
+                    Value::from(map.len() - DEFAULT_MAX_OBJECT_KEYS),
+                );
+            }
+            Value::Object(out)
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
+            Value::String(REDACTED_VALUE.to_string())
+        }
+    }
 }
 
 fn redact_embedded_urls(input: &str, depth: usize) -> String {

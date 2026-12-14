@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { mpvCommand } from '../../ipc/tauriBridge';
+import { usePlayerStore } from '../../state';
 import type {
     MpvCommand,
     MpvPictureAdjustments,
@@ -21,6 +22,7 @@ export interface NativeHwndDockProps {
     isFullscreen: boolean;
     onToggleFullscreen: () => void;
     onOpenChannelDrawer?: () => void;
+    onPlaybackError?: (message: string) => void;
     onClose: () => void;
 }
 
@@ -38,9 +40,12 @@ export function NativeHwndDock({
     isFullscreen,
     onToggleFullscreen,
     onOpenChannelDrawer,
+    onPlaybackError,
     onClose,
 }: NativeHwndDockProps) {
     const viewportRef = useRef<HTMLDivElement>(null);
+    const acquireNativeHwndHide = usePlayerStore((s) => s.acquireNativeHwndHide);
+    const releaseNativeHwndHide = usePlayerStore((s) => s.releaseNativeHwndHide);
     const [openPanel, setOpenPanel] = useState<PlayerOverlayPanel>(null);
     const [pictureValues, setPictureValues] =
         useState<MpvPictureAdjustments>(DEFAULT_PICTURE);
@@ -56,6 +61,23 @@ export function NativeHwndDock({
         viewportRef,
         target,
     });
+
+    const errorMessage = error ?? snapshot?.error ?? null;
+    const hasError = Boolean(errorMessage);
+
+    useLayoutEffect(() => {
+        if (!hasError) return;
+        void acquireNativeHwndHide();
+        return () => {
+            void releaseNativeHwndHide();
+        };
+    }, [hasError, sessionId, acquireNativeHwndHide, releaseNativeHwndHide]);
+
+    useEffect(() => {
+        if (error) {
+            onPlaybackError?.(error);
+        }
+    }, [error, onPlaybackError]);
 
     const sendCmd = (cmd: MpvCommand) => {
         if (!sessionId) return;
@@ -76,9 +98,13 @@ export function NativeHwndDock({
                 data-testid="native-hwnd-viewport"
                 className="relative flex-1 min-h-0 bg-black flex items-center justify-center"
             >
-                {error || snapshot?.error ? (
-                    <div className="px-4 py-3 rounded-[var(--app-radius-lg)] bg-black/85 border border-white/15 text-[var(--pc-danger)] text-[length:var(--app-text-sm)] max-w-md text-center">
-                        {error ?? snapshot?.error}
+                {errorMessage ? (
+                    <div
+                        role="alert"
+                        data-testid="native-hwnd-error"
+                        className="relative z-10 px-4 py-3 rounded-[var(--app-radius-lg)] bg-black/85 border border-white/15 text-[var(--pc-danger)] text-[length:var(--app-text-sm)] max-w-md text-center"
+                    >
+                        {errorMessage}
                     </div>
                 ) : null}
             </div>

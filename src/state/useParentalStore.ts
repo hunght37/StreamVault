@@ -33,8 +33,11 @@ export const useParentalStore = create<ParentalState>((set, get) => ({
     refreshStatus: async () => {
         try {
             const status = await getParentalStatus();
-            set({ status });
-            return status;
+            if (status && typeof status === 'object' && 'enabled' in status) {
+                set({ status });
+                return status;
+            }
+            return get().status;
         } catch {
             return get().status;
         }
@@ -51,8 +54,11 @@ export const useParentalStore = create<ParentalState>((set, get) => ({
 
     lockNow: async () => {
         const status = await lockParental();
-        set({ status });
-        return status;
+        if (status && typeof status === 'object' && 'enabled' in status) {
+            set({ status });
+            return status;
+        }
+        return get().status;
     },
 
     setPinDialogOpen: (open: boolean) => set({ pinDialogOpen: open }),

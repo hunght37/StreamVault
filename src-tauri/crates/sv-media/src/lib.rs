@@ -36,10 +36,10 @@ pub use download_types::EnqueueDownloadRequest;
 pub use download_worker::{
     select_download_route, DownloadProgressEvent, DownloadRoute, MediaToolSettings,
 };
-pub use dvr_capture::{DvrStartManualRequest, DvrStatusEvent};
+pub use dvr_capture::{validate_dvr_stream_url, DvrStartManualRequest, DvrStatusEvent};
 pub use dvr_ffmpeg::{
-    build_args as build_ffmpeg_dvr_args, run_ffmpeg_capture, stop_ffmpeg_gracefully,
-    DvrFfmpegRequest, DEFAULT_FFMPEG_GRACE_STOP,
+    build_args as build_ffmpeg_dvr_args, run_ffmpeg_capture, run_ffmpeg_capture_with_policy,
+    stop_ffmpeg_gracefully, DvrFfmpegRequest, DEFAULT_FFMPEG_GRACE_STOP,
 };
 pub use dvr_manager::DvrManager;
 pub use dvr_n_m3u8dl::{

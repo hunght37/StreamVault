@@ -1,3 +1,8 @@
+import {
+    getCategories,
+    getContentPage,
+    getPlaylist,
+} from '../../ipc/tauriBridge';
 import type { Channel, ChannelDrm, ContentRow, Playlist } from '../../types';
 import { getM3uArchiveDays } from '../../utils';
 
@@ -108,7 +113,70 @@ export function contentRowToLiveItem(
     };
 }
 
+export function isM3uPlaylist(playlist: Playlist): boolean {
+    return (
+        playlist.type === 'm3u-file' ||
+        playlist.type === 'm3u-text' ||
+        playlist.type === 'm3u-url' ||
+        Array.isArray(playlist.items)
+    );
+}
+
 export function extractM3uChannelsFromPlaylist(playlist: Playlist): LiveChannelItem[] {
     const rawItems = Array.isArray(playlist.items) ? (playlist.items as Channel[]) : [];
     return rawItems.map((item, idx) => m3uChannelToLiveItem(item, playlist, idx));
+}
+
+export async function loadPlaylistLiveChannels(
+    playlist: Playlist,
+    defaultGroupName = 'Live'
+): Promise<{ playlist: Playlist; channels: LiveChannelItem[] }> {
+    if (isM3uPlaylist(playlist)) {
+        const hydrated = Array.isArray(playlist.items)
+            ? playlist
+            : ((await getPlaylist(playlist._id)) ?? playlist);
+        return {
+            playlist: hydrated,
+            channels: extractM3uChannelsFromPlaylist(hydrated),
+        };
+    }
+
+    const cats = await getCategories({
+        playlistId: playlist._id,
+        contentType: 'live',
+        includeHidden: false,
+    });
+    const catMap = new Map(cats.map((c) => [c.id, c.name]));
+
+    const allRows: ContentRow[] = [];
+    const pageLimit = 1000;
+    let offset = 0;
+    let total = Number.POSITIVE_INFINITY;
+
+    while (offset < total) {
+        const page = await getContentPage({
+            playlistId: playlist._id,
+            contentType: 'live',
+            offset,
+            limit: pageLimit,
+        });
+        if (page.items.length === 0) {
+            break;
+        }
+        allRows.push(...page.items);
+        total = page.total;
+        offset += page.items.length;
+    }
+
+    return {
+        playlist,
+        channels: allRows.map((row, idx) =>
+            contentRowToLiveItem(
+                row,
+                playlist,
+                catMap.get(row.categoryId) ?? defaultGroupName,
+                idx
+            )
+        ),
+    };
 }

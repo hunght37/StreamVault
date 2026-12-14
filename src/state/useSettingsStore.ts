@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { setI18nLanguage } from '../i18n';
 import { getSettings, updateSettings } from '../ipc/tauriBridge';
 import type { CoverSize, Settings, ThemePreset } from '../types';
+import { useParentalStore } from './useParentalStore';
 
 export const DEFAULT_SETTINGS: Settings = {
     player: 'embedded-mpv',
@@ -109,6 +110,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         applyDocumentTheme(saved.theme, saved.coverSize);
         void setI18nLanguage(saved.language);
         set({ settings: saved, loaded: true, error: null });
+        await useParentalStore.getState().refreshStatus();
         return saved;
     },
 

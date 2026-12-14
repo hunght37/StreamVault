@@ -273,7 +273,6 @@ pub fn create_table_statements() -> Vec<String> {
         DOWNLOADS_TABLE_SQL.to_string(),
     ]);
     stmts.extend(DOWNLOADS_INDEX_STATEMENTS.iter().map(|s| (*s).to_string()));
-    stmts.push(DOWNLOAD_ARCHIVE_FINALIZATIONS_SQL.to_string());
     stmts.push(RECORDINGS_TABLE_SQL.to_string());
     stmts.extend(RECORDINGS_BASE_INDEX_STATEMENTS.iter().map(|s| (*s).to_string()));
     stmts.push(TMDB_METADATA_TABLE_SQL.to_string());

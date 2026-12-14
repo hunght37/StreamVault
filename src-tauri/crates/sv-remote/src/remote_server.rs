@@ -1,9 +1,10 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, RwLock};
 
 use axum::body::{to_bytes, Body};
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -12,6 +13,7 @@ use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, oneshot, Mutex};
 use tokio::task::JoinHandle;
+use url::{Host, Url};
 
 use crate::error::RemoteError;
 use crate::remote_types::{RemoteCommand, RemoteControlStatus, RemoteControlStatusUpdate};
@@ -28,6 +30,7 @@ struct RunningListener {
 struct ServerState {
     status: Arc<RwLock<RemoteControlStatus>>,
     command_tx: broadcast::Sender<RemoteCommand>,
+    bound_port: u16,
 }
 
 /// LAN remote control HTTP server.
@@ -92,6 +95,7 @@ impl RemoteControlServer {
         let state = Arc::new(ServerState {
             status: Arc::clone(&self.status),
             command_tx,
+            bound_port: bound_addr.port(),
         });
 
         let app = build_router(state);
@@ -163,9 +167,28 @@ fn build_router(state: Arc<ServerState>) -> Router {
             "/api/remote-control/volume/toggle-mute",
             post(handle_toggle_mute),
         )
+        .route_layer(middleware::from_fn_with_state(
+            Arc::clone(&state),
+            csrf_middleware,
+        ))
         .method_not_allowed_fallback(handle_method_not_allowed)
         .fallback(handle_not_found)
         .with_state(state)
+}
+
+async fn csrf_middleware(
+    State(state): State<Arc<ServerState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if matches!(
+        *req.method(),
+        Method::POST | Method::PUT | Method::DELETE | Method::PATCH
+    ) && is_cross_site_or_cross_origin(req.headers(), state.bound_port)
+    {
+        return json_error(StatusCode::FORBIDDEN, "Cross-site remote request denied");
+    }
+    next.run(req).await
 }
 
 async fn handle_ui() -> Html<&'static str> {
@@ -225,7 +248,7 @@ async fn handle_select_number(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    if is_cross_site(&headers) {
+    if is_cross_site_or_cross_origin(&headers, state.bound_port) {
         return json_error(StatusCode::FORBIDDEN, "Cross-site remote request denied");
     }
     let bytes = match read_capped_body(&headers, body).await {
@@ -254,7 +277,7 @@ async fn handle_simple_command(
     body: Body,
     command: RemoteCommand,
 ) -> Response {
-    if is_cross_site(&headers) {
+    if is_cross_site_or_cross_origin(&headers, state.bound_port) {
         return json_error(StatusCode::FORBIDDEN, "Cross-site remote request denied");
     }
     if let Err(resp) = read_capped_body(&headers, body).await {
@@ -287,11 +310,84 @@ async fn read_capped_body(headers: &HeaderMap, body: Body) -> Result<Vec<u8>, Re
     }
 }
 
-fn is_cross_site(headers: &HeaderMap) -> bool {
-    headers
+fn is_cross_site_or_cross_origin(headers: &HeaderMap, bound_port: u16) -> bool {
+    if headers
         .get("sec-fetch-site")
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.eq_ignore_ascii_case("cross-site"))
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("cross-site"))
+    {
+        return true;
+    }
+
+    let Some(origin_header) = headers.get("origin") else {
+        return false;
+    };
+    let Ok(origin_raw) = origin_header.to_str() else {
+        return true;
+    };
+    let host_raw = headers.get("host").and_then(|v| v.to_str().ok());
+    !is_allowed_same_origin(origin_raw, host_raw, bound_port)
+}
+
+fn is_allowed_same_origin(origin_raw: &str, host_raw: Option<&str>, bound_port: u16) -> bool {
+    let trimmed = origin_raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("null") {
+        return false;
+    }
+    let Ok(origin) = Url::parse(trimmed) else {
+        return false;
+    };
+    if origin.scheme() != "http"
+        || !origin.username().is_empty()
+        || origin.password().is_some()
+        || (origin.path() != "/" && !origin.path().is_empty())
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+    {
+        return false;
+    }
+    let Some(origin_host) = origin.host_str() else {
+        return false;
+    };
+    let Some(origin_port) = origin.port_or_known_default() else {
+        return false;
+    };
+
+    if let Some(host_str) = host_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        let Ok(host_url) = Url::parse(&format!("http://{host_str}")) else {
+            return false;
+        };
+        if !host_url.username().is_empty()
+            || host_url.password().is_some()
+            || (host_url.path() != "/" && !host_url.path().is_empty())
+        {
+            return false;
+        }
+        let Some(host_host) = host_url.host_str() else {
+            return false;
+        };
+        let host_port = host_url.port().unwrap_or(80);
+        return origin_host.eq_ignore_ascii_case(host_host) && origin_port == host_port;
+    }
+
+    origin_port == bound_port && is_loopback_or_lan_url_host(&origin)
+}
+
+fn is_loopback_or_lan_url_host(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(Host::Ipv4(ip)) => {
+            let ip_addr = IpAddr::V4(ip);
+            ip_addr.is_loopback() || ip.is_private() || ip.is_link_local()
+        }
+        Some(Host::Ipv6(ip)) => {
+            let ip_addr = IpAddr::V6(ip);
+            ip_addr.is_loopback()
+                || (ip.segments()[0] & 0xfe00) == 0xfc00
+                || (ip.segments()[0] & 0xffc0) == 0xfe80
+        }
+        None => false,
+    }
 }
 
 async fn handle_method_not_allowed() -> Response {

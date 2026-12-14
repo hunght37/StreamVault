@@ -79,4 +79,9 @@ impl MultiviewRegistry {
     pub fn slot_count(&self) -> usize {
         self.slots.len()
     }
+
+    pub fn clear(&mut self) {
+        self.slots.clear();
+        self.audio_slot = None;
+    }
 }

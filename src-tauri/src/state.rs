@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use sv_core::{
     clamp_epg_offset_minutes, normalize_parental_lock_relock_minutes, redact_error, AppError,
-    DbOperationEvent, HostConnectivityGuard, Settings, UrlSafetyPolicy,
+    DbOperationEvent, HostConnectivityGuard, Playlist, Settings, UrlSafetyPolicy,
 };
 use sv_db::repos::app_state::get_app_state;
 use sv_db::DbHandle;
@@ -21,6 +21,8 @@ use sv_remote::{LoopbackProxy, RemoteCommand, RemoteControlServer};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::broadcast;
 use url::Url;
+
+use crate::stalker_watchdog::StalkerWatchdogRegistry;
 
 pub const APP_STATE_SETTINGS_KEY: &str = "settings";
 pub const APP_STATE_PARENTAL_PIN_KEY: &str = "parental_pin_hash";
@@ -50,6 +52,7 @@ pub struct AppState {
     pub parental_unlocked: RwLock<bool>,
     pub pending_open_file: Mutex<Option<String>>,
     portal_cancels: Mutex<HashMap<String, PortalCancelToken>>,
+    stalker_watchdogs: StalkerWatchdogRegistry,
 }
 
 impl AppState {
@@ -166,6 +169,7 @@ impl AppState {
             parental_unlocked: RwLock::new(!parental_locked_on_start),
             pending_open_file: Mutex::new(initial_open_file),
             portal_cancels: Mutex::new(HashMap::new()),
+            stalker_watchdogs: StalkerWatchdogRegistry::default(),
         })
     }
 
@@ -270,6 +274,19 @@ impl AppState {
 
     pub fn consume_pending_open_file(&self) -> Option<String> {
         self.pending_open_file.lock().ok().and_then(|mut g| g.take())
+    }
+
+    pub fn ensure_stalker_watchdog(&self, playlist: &Playlist) {
+        self.stalker_watchdogs
+            .ensure_active(playlist, self.db.clone(), self.portal_http.clone());
+    }
+
+    pub fn stop_stalker_watchdog(&self, playlist_id: &str) {
+        self.stalker_watchdogs.stop(playlist_id);
+    }
+
+    pub fn stop_all_stalker_watchdogs(&self) {
+        self.stalker_watchdogs.stop_all();
     }
 }
 

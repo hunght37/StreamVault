@@ -43,6 +43,10 @@ impl PortalCancelToken {
         self.cancelled.load(Ordering::SeqCst)
     }
 
+    pub fn operation_id(&self) -> Option<&str> {
+        self.operation_id.as_deref()
+    }
+
     pub fn check(&self) -> Result<(), AppError> {
         if self.is_cancelled() {
             Err(AppError::Cancelled {
@@ -66,6 +70,49 @@ pub struct PortalHttpResponse {
     pub status: u16,
     pub final_url: String,
     pub body: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PortalHttpBytesResponse {
+    pub status: u16,
+    pub final_url: String,
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
+}
+
+pub struct PortalHttpStream {
+    pub status: u16,
+    pub final_url: String,
+    pub content_type: Option<String>,
+    resp: reqwest::Response,
+    cancel: Option<PortalCancelToken>,
+}
+
+impl PortalHttpStream {
+    pub async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AppError> {
+        let chunk_res = match &self.cancel {
+            Some(tok) => {
+                tokio::select! {
+                    biased;
+                    _ = tok.cancelled() => {
+                        return Err(AppError::Cancelled {
+                            operation_id: tok.operation_id.clone(),
+                        });
+                    }
+                    res = self.resp.chunk() => res,
+                }
+            }
+            None => self.resp.chunk().await,
+        };
+        match chunk_res {
+            Ok(Some(bytes)) => Ok(Some(bytes.to_vec())),
+            Ok(None) => Ok(None),
+            Err(err) => Err(AppError::network(format!(
+                "Failed reading response stream from {}: {err}",
+                redact_url(&self.final_url)
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -123,6 +170,74 @@ impl PortalHttpClient {
         options: PortalRequestOptions<'_>,
         cancel: Option<&PortalCancelToken>,
     ) -> Result<PortalHttpResponse, AppError> {
+        let (resp, current_url) = self.send_get(raw_url, options, cancel).await?;
+        let status = resp.status();
+        let body_fut = resp.text();
+        let body = await_cancellable(body_fut, cancel)
+            .await?
+            .map_err(|err| {
+                AppError::network(format!(
+                    "Failed reading response from {}: {err}",
+                    redact_url(current_url.as_str())
+                ))
+            })?;
+
+        Ok(PortalHttpResponse {
+            status: status.as_u16(),
+            final_url: current_url.to_string(),
+            body,
+        })
+    }
+
+    pub async fn get_bytes(
+        &self,
+        raw_url: &str,
+        options: PortalRequestOptions<'_>,
+        cancel: Option<&PortalCancelToken>,
+    ) -> Result<PortalHttpBytesResponse, AppError> {
+        let (resp, current_url) = self.send_get(raw_url, options, cancel).await?;
+        let status = resp.status();
+        let content_type = extract_content_type(&resp);
+        let body_fut = resp.bytes();
+        let body = await_cancellable(body_fut, cancel)
+            .await?
+            .map_err(|err| {
+                AppError::network(format!(
+                    "Failed reading binary response from {}: {err}",
+                    redact_url(current_url.as_str())
+                ))
+            })?;
+
+        Ok(PortalHttpBytesResponse {
+            status: status.as_u16(),
+            final_url: current_url.to_string(),
+            content_type,
+            body: body.to_vec(),
+        })
+    }
+
+    pub async fn open_stream(
+        &self,
+        raw_url: &str,
+        options: PortalRequestOptions<'_>,
+        cancel: Option<&PortalCancelToken>,
+    ) -> Result<PortalHttpStream, AppError> {
+        let (resp, current_url) = self.send_get(raw_url, options, cancel).await?;
+        Ok(PortalHttpStream {
+            status: resp.status().as_u16(),
+            final_url: current_url.to_string(),
+            content_type: extract_content_type(&resp),
+            resp,
+            cancel: cancel.cloned(),
+        })
+    }
+
+    async fn send_get(
+        &self,
+        raw_url: &str,
+        options: PortalRequestOptions<'_>,
+        cancel: Option<&PortalCancelToken>,
+    ) -> Result<(reqwest::Response, Url), AppError> {
         if let Some(tok) = cancel {
             tok.check()?;
         }
@@ -189,8 +304,7 @@ impl PortalHttpClient {
                 }
             };
 
-            let status = resp.status();
-            if status.is_redirection() {
+            if resp.status().is_redirection() {
                 if let Some(loc) = resp.headers().get(reqwest::header::LOCATION) {
                     if let Ok(loc_str) = loc.to_str() {
                         let next_url =
@@ -204,39 +318,41 @@ impl PortalHttpClient {
                 }
             }
 
-            let body_fut = resp.text();
-            let body = match cancel {
-                Some(tok) => {
-                    tokio::select! {
-                        biased;
-                        _ = tok.cancelled() => {
-                            return Err(AppError::Cancelled {
-                                operation_id: tok.operation_id.clone(),
-                            });
-                        }
-                        res = body_fut => res,
-                    }
-                }
-                None => body_fut.await,
-            }
-            .map_err(|err| {
-                AppError::network(format!(
-                    "Failed reading response from {}: {err}",
-                    redact_url(current_url.as_str())
-                ))
-            })?;
-
-            return Ok(PortalHttpResponse {
-                status: status.as_u16(),
-                final_url: current_url.to_string(),
-                body,
-            });
+            return Ok((resp, current_url));
         }
 
         Err(AppError::network(format!(
             "Too many redirects requesting {}",
             redact_url(raw_url)
         )))
+    }
+}
+
+fn extract_content_type(resp: &reqwest::Response) -> Option<String> {
+    resp.headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+}
+
+async fn await_cancellable<F, T>(
+    fut: F,
+    cancel: Option<&PortalCancelToken>,
+) -> Result<T, AppError>
+where
+    F: std::future::Future<Output = T>,
+{
+    match cancel {
+        Some(tok) => {
+            tokio::select! {
+                biased;
+                _ = tok.cancelled() => Err(AppError::Cancelled {
+                    operation_id: tok.operation_id.clone(),
+                }),
+                res = fut => Ok(res),
+            }
+        }
+        None => Ok(fut.await),
     }
 }
 

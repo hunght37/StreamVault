@@ -8,6 +8,7 @@
     color-scheme: dark;
     --app-shell-bg: #0d0f12;
     --app-rail-bg: #111318;
+    --app-sidebar-bg: var(--app-rail-bg);
     --app-content-bg: #161a22;
     --app-widget-bg: #1e2330;
     --app-heading-color: #d8dce8;
@@ -31,7 +32,9 @@
     --app-focus-ring-width: 2px;
 
     --app-status-success: #4ade80;
+    --app-status-ok: var(--app-status-success);
     --app-status-warning: #fbbf24;
+    --app-status-warn: var(--app-status-warning);
     --app-status-danger: #ff8d9b;
     --app-status-info: #8ab8ff;
     --app-status-live: #ff8f8f;
@@ -70,6 +73,7 @@
     --app-rating-color: #ffcf5c;
 
     --app-line-strong: rgba(255, 255, 255, 0.1);
+    --app-line-subtle: rgba(255, 255, 255, 0.06);
     --app-danger-text: var(--app-status-danger);
     --app-danger-surface: rgba(255, 91, 110, 0.14);
     --app-neutral-tag-surface: rgba(255, 255, 255, 0.08);
@@ -84,6 +88,7 @@
     color-scheme: light;
     --app-shell-bg: #eef0f3;
     --app-rail-bg: #eef0f3;
+    --app-sidebar-bg: var(--app-rail-bg);
     --app-content-bg: #f5f6f8;
     --app-widget-bg: #ffffff;
     --app-heading-color: #1a1d23;
@@ -107,7 +112,9 @@
     --app-focus-ring-width: 2px;
 
     --app-status-success: #15803d;
+    --app-status-ok: var(--app-status-success);
     --app-status-warning: #8a5300;
+    --app-status-warn: var(--app-status-warning);
     --app-status-danger: #b3261e;
     --app-status-info: #1a56b8;
     --app-status-live: #d12c2c;
@@ -146,6 +153,7 @@
     --app-rating-color: #7a4a00;
 
     --app-line-strong: rgba(0, 0, 0, 0.12);
+    --app-line-subtle: rgba(0, 0, 0, 0.08);
     --app-danger-text: var(--app-status-danger);
     --app-danger-surface: color-mix(in srgb, #d12c2c 12%, transparent);
     --app-neutral-tag-surface: rgba(0, 0, 0, 0.06);
@@ -160,6 +168,7 @@
     color-scheme: light;
     --app-shell-bg: #e9e1d4;
     --app-rail-bg: #e9e1d4;
+    --app-sidebar-bg: var(--app-rail-bg);
     --app-content-bg: #f3eee4;
     --app-widget-bg: #fcf8f0;
     --app-heading-color: #302923;
@@ -188,7 +197,9 @@
     --app-focus-ring-width: 2px;
 
     --app-status-success: #15803d;
+    --app-status-ok: var(--app-status-success);
     --app-status-warning: #8a5300;
+    --app-status-warn: var(--app-status-warning);
     --app-status-danger: #b3261e;
     --app-status-info: #1a56b8;
     --app-status-live: #d12c2c;
@@ -212,6 +223,7 @@
     --app-widget-header-border: rgba(63, 43, 24, 0.08);
     --app-separator: rgba(63, 43, 24, 0.16);
     --app-line-strong: rgba(63, 43, 24, 0.16);
+    --app-line-subtle: rgba(63, 43, 24, 0.1);
     --app-accent-gradient: linear-gradient(135deg, rgba(138, 90, 59, 0.08), rgba(188, 153, 105, 0.05));
     --app-hero-surface: rgba(138, 90, 59, 0.04);
     --app-cta-bg: #382b23;
@@ -227,6 +239,7 @@
     color-scheme: dark;
     --app-shell-bg: #171310;
     --app-rail-bg: #1e1916;
+    --app-sidebar-bg: var(--app-rail-bg);
     --app-content-bg: #251f1b;
     --app-widget-bg: #302823;
     --app-heading-color: #f0e3d2;
@@ -256,7 +269,9 @@
     --app-focus-ring-width: 2px;
 
     --app-status-success: #4ade80;
+    --app-status-ok: var(--app-status-success);
     --app-status-warning: #fbbf24;
+    --app-status-warn: var(--app-status-warning);
     --app-status-danger: #ff8d9b;
     --app-status-info: #8ab8ff;
     --app-status-live: #ff8f8f;
@@ -279,6 +294,7 @@
     --app-widget-header-border: rgba(240, 227, 210, 0.07);
     --app-separator: rgba(240, 227, 210, 0.16);
     --app-line-strong: rgba(240, 227, 210, 0.12);
+    --app-line-subtle: rgba(240, 227, 210, 0.07);
     --app-accent-gradient: linear-gradient(135deg, rgba(213, 173, 137, 0.1), rgba(161, 115, 79, 0.06));
     --app-hero-surface: rgba(48, 40, 35, 0.9);
     --app-cta-bg: #ecdfcd;
@@ -294,6 +310,7 @@
     color-scheme: dark;
     --app-shell-bg: #011627;
     --app-rail-bg: #0b2232;
+    --app-sidebar-bg: var(--app-rail-bg);
     --app-content-bg: #071d2b;
     --app-widget-bg: #102a3a;
     --app-heading-color: #d6deeb;
@@ -324,7 +341,9 @@
     --app-focus-ring-width: 2px;
 
     --app-status-success: #4ade80;
+    --app-status-ok: var(--app-status-success);
     --app-status-warning: #fbbf24;
+    --app-status-warn: var(--app-status-warning);
     --app-status-danger: #ff8d9b;
     --app-status-info: #8ab8ff;
     --app-status-live: #ff8f8f;
@@ -344,6 +363,7 @@
     --app-list-selected-outline: transparent;
     --app-separator: rgba(255, 255, 255, 0.14);
     --app-line-strong: rgba(255, 255, 255, 0.1);
+    --app-line-subtle: rgba(255, 255, 255, 0.06);
     --app-content-shadow: -4px 8px 20px rgba(0, 0, 0, 0.18);
     --app-accent-gradient: linear-gradient(135deg, rgba(130, 170, 255, 0.12), rgba(127, 219, 202, 0.07));
     --app-hero-surface: rgba(16, 42, 58, 0.9);
@@ -360,6 +380,7 @@
     color-scheme: dark;
     --app-shell-bg: #000000;
     --app-rail-bg: #080808;
+    --app-sidebar-bg: var(--app-rail-bg);
     --app-content-bg: #000000;
     --app-widget-bg: #121212;
     --app-heading-color: #dedede;
@@ -390,7 +411,9 @@
     --app-focus-ring-width: 2px;
 
     --app-status-success: #4ade80;
+    --app-status-ok: var(--app-status-success);
     --app-status-warning: #fbbf24;
+    --app-status-warn: var(--app-status-warning);
     --app-status-danger: #ff8d9b;
     --app-status-info: #8ab8ff;
     --app-status-live: #ff8f8f;
@@ -410,6 +433,7 @@
     --app-list-selected-outline: transparent;
     --app-separator: rgba(255, 255, 255, 0.14);
     --app-line-strong: rgba(255, 255, 255, 0.1);
+    --app-line-subtle: rgba(255, 255, 255, 0.06);
     --app-content-shadow: -4px 8px 20px rgba(0, 0, 0, 0.18);
     --app-accent-gradient: linear-gradient(135deg, rgba(138, 180, 248, 0.08), rgba(138, 180, 248, 0.03));
     --app-hero-surface: #121212;
@@ -426,6 +450,7 @@
     color-scheme: dark;
     --app-shell-bg: #000000;
     --app-rail-bg: #000000;
+    --app-sidebar-bg: var(--app-rail-bg);
     --app-content-bg: #000000;
     --app-widget-bg: #0f0f0f;
     --app-heading-color: #ffffff;
@@ -447,6 +472,7 @@
     --app-widget-header-border: rgba(255, 255, 255, 0.45);
     --app-separator: rgba(255, 255, 255, 0.45);
     --app-line-strong: rgba(255, 255, 255, 0.55);
+    --app-line-subtle: rgba(255, 255, 255, 0.35);
     --app-selection-text-color: #ffe14d;
     --app-selection-on-color: #000000;
     --app-selection-surface: color-mix(in srgb, var(--app-selection-color) 18%, transparent);
@@ -458,7 +484,9 @@
     --app-focus-ring-width: 3px;
 
     --app-status-success: #4ade80;
+    --app-status-ok: var(--app-status-success);
     --app-status-warning: #fbbf24;
+    --app-status-warn: var(--app-status-warning);
     --app-status-danger: #ff8d9b;
     --app-status-info: #8ab8ff;
     --app-status-live: #ff8f8f;

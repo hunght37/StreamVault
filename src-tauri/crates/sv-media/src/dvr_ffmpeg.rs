@@ -6,11 +6,13 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use sv_core::{
-    configure_no_window, redact_error, sanitize_http_headers, AppError, ChannelDrm, WinJobGuard,
+    configure_no_window, redact_error, sanitize_http_headers, AppError, ChannelDrm,
+    UrlSafetyPolicy, WinJobGuard,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin};
 
+use crate::dvr_capture::validate_dvr_stream_url;
 use crate::reqwest_transfer::TransferCancelSignal;
 
 pub const DEFAULT_FFMPEG_GRACE_STOP: Duration = Duration::from_millis(1500);
@@ -163,6 +165,28 @@ pub async fn run_ffmpeg_capture(
     grace_timeout: Option<Duration>,
     inactivity_timeout: Option<Duration>,
 ) -> Result<u64, AppError> {
+    run_ffmpeg_capture_with_policy(
+        executable,
+        req,
+        output_file,
+        cancel,
+        grace_timeout,
+        inactivity_timeout,
+        UrlSafetyPolicy::strict(),
+    )
+    .await
+}
+
+pub async fn run_ffmpeg_capture_with_policy(
+    executable: &Path,
+    req: &DvrFfmpegRequest,
+    output_file: &Path,
+    cancel: &TransferCancelSignal,
+    grace_timeout: Option<Duration>,
+    inactivity_timeout: Option<Duration>,
+    url_policy: UrlSafetyPolicy,
+) -> Result<u64, AppError> {
+    validate_dvr_stream_url(&req.url, &url_policy)?;
     let mut pipe_req = req.clone();
     pipe_req.output_path = None;
     let args = build_args(&pipe_req)?;

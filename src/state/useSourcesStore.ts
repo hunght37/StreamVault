@@ -71,6 +71,14 @@ export const useSourcesStore = create<SourcesState>((set, get) => ({
     },
 
     setOperationProgress: (evt: DbOperationEvent) => {
+        if (
+            evt.phase === 'completed' ||
+            evt.phase === 'canceled' ||
+            evt.phase === 'failed'
+        ) {
+            get().clearOperationProgress(evt.operationId);
+            return;
+        }
         set((state) => ({
             operationProgress: {
                 ...state.operationProgress,

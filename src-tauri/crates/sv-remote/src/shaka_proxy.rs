@@ -182,9 +182,10 @@ impl Drop for LoopbackProxy {
     }
 }
 
-async fn handle_preflight() -> Response {
+async fn handle_preflight(req_headers: HeaderMap) -> Response {
     let mut resp = StatusCode::NO_CONTENT.into_response();
-    apply_cors_headers(resp.headers_mut());
+    let origin = header_str(&req_headers, "origin");
+    apply_cors_headers(resp.headers_mut(), origin.as_deref());
     resp
 }
 
@@ -194,15 +195,28 @@ async fn handle_stream(
     Query(query): Query<StreamQuery>,
     req_headers: HeaderMap,
 ) -> Response {
+    let req_origin = header_str(&req_headers, "origin");
     let Some(token) = query.token.as_deref().filter(|t| !t.is_empty()) else {
-        return json_error(StatusCode::UNAUTHORIZED, "Missing proxy session token");
+        return json_error(
+            StatusCode::UNAUTHORIZED,
+            "Missing proxy session token",
+            req_origin.as_deref(),
+        );
     };
     if !constant_time_eq(token, &state.session_token) {
-        return json_error(StatusCode::FORBIDDEN, "Invalid proxy session token");
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "Invalid proxy session token",
+            req_origin.as_deref(),
+        );
     }
 
     let Some(raw_url) = query.url.as_deref().map(str::trim).filter(|u| !u.is_empty()) else {
-        return json_error(StatusCode::BAD_REQUEST, "Missing stream url parameter");
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Missing stream url parameter",
+            req_origin.as_deref(),
+        );
     };
 
     let raw_url_owned = raw_url.to_string();
@@ -214,11 +228,18 @@ async fn handle_stream(
 
     let mut current_url = match validated {
         Ok(Ok(parsed)) => parsed,
-        Ok(Err(err)) => return json_error(StatusCode::FORBIDDEN, &err.to_string()),
+        Ok(Err(err)) => {
+            return json_error(
+                StatusCode::FORBIDDEN,
+                &err.to_string(),
+                req_origin.as_deref(),
+            );
+        }
         Err(_) => {
             return json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "URL validation task failed",
+                req_origin.as_deref(),
             );
         }
     };
@@ -239,11 +260,14 @@ async fn handle_stream(
         reqwest::Method::GET
     };
 
+    let initial_origin = current_url.origin();
     let mut hops = 0usize;
     let upstream_resp = loop {
         let mut builder = state.client.request(req_method.clone(), current_url.clone());
-        for (name, value) in &registered_headers {
-            builder = builder.header(name.as_str(), value.as_str());
+        if current_url.origin() == initial_origin {
+            for (name, value) in &registered_headers {
+                builder = builder.header(name.as_str(), value.as_str());
+            }
         }
         if let Some(range) = &range_header {
             builder = builder.header("Range", range.as_str());
@@ -256,13 +280,17 @@ async fn handle_stream(
             Ok(r) => r,
             Err(err) => {
                 let msg = redact_error(&format!("Upstream stream request failed: {err}"));
-                return json_error(StatusCode::BAD_GATEWAY, &msg);
+                return json_error(StatusCode::BAD_GATEWAY, &msg, req_origin.as_deref());
             }
         };
 
         if resp.status().is_redirection() {
             if hops >= MAX_REDIRECTS {
-                return json_error(StatusCode::BAD_GATEWAY, "Too many upstream redirects");
+                return json_error(
+                    StatusCode::BAD_GATEWAY,
+                    "Too many upstream redirects",
+                    req_origin.as_deref(),
+                );
             }
             let Some(location) = resp
                 .headers()
@@ -284,11 +312,18 @@ async fn handle_stream(
                     hops += 1;
                     continue;
                 }
-                Ok(Err(err)) => return json_error(StatusCode::FORBIDDEN, &err.to_string()),
+                Ok(Err(err)) => {
+                    return json_error(
+                        StatusCode::FORBIDDEN,
+                        &err.to_string(),
+                        req_origin.as_deref(),
+                    );
+                }
                 Err(_) => {
                     return json_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "Redirect validation task failed",
+                        req_origin.as_deref(),
                     );
                 }
             }
@@ -309,7 +344,7 @@ async fn handle_stream(
     let mut response = Response::new(body);
     *response.status_mut() = status;
     copy_safe_response_headers(&upstream_headers, response.headers_mut());
-    apply_cors_headers(response.headers_mut());
+    apply_cors_headers(response.headers_mut(), req_origin.as_deref());
     response
 }
 
@@ -320,8 +355,8 @@ fn header_str(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(ToString::to_string)
 }
 
-fn json_error(status: StatusCode, message: &str) -> Response {
+fn json_error(status: StatusCode, message: &str, request_origin: Option<&str>) -> Response {
     let mut resp = (status, Json(json!({ "error": message }))).into_response();
-    apply_cors_headers(resp.headers_mut());
+    apply_cors_headers(resp.headers_mut(), request_origin);
     resp
 }

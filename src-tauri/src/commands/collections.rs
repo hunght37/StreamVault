@@ -26,17 +26,11 @@ pub async fn list_favorites(
     state: State<'_, AppState>,
     playlist_id: Option<String>,
     content_type: Option<String>,
-    include_locked: Option<bool>,
     limit: Option<usize>,
 ) -> Result<Vec<FavoriteRow>, AppError> {
     state
         .db
-        .list_favorites(
-            playlist_id,
-            content_type,
-            include_locked.unwrap_or(false),
-            limit.unwrap_or(200),
-        )
+        .list_favorites(playlist_id, content_type, limit.unwrap_or(200))
         .await
 }
 

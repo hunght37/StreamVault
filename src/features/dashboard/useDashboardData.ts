@@ -8,7 +8,7 @@ import {
     tmdbRecommendations,
     tmdbTrending,
 } from '../../ipc/tauriBridge';
-import { useNavigationStore, useSourcesStore } from '../../state';
+import { useNavigationStore, useParentalStore, useSourcesStore } from '../../state';
 import type {
     ContinueWatchingItem,
     FavoriteRow,
@@ -33,6 +33,7 @@ export function useDashboardData(settings: Settings) {
     const playlists = useSourcesStore((s) => s.playlists);
     const setActivePlaylist = useSourcesStore((s) => s.setActivePlaylist);
     const navigate = useNavigationStore((s) => s.navigate);
+    const parentalActive = useParentalStore((s) => s.status?.active ?? false);
 
     const [continueItems, setContinueItems] = useState<ContinueWatchingItem[]>([]);
     const [favorites, setFavorites] = useState<FavoriteRow[]>([]);
@@ -107,6 +108,7 @@ export function useDashboardData(settings: Settings) {
         rails.tmdbTrending,
         rails.xtreamRecentlyAdded,
         settings.tmdb.enabled,
+        parentalActive,
     ]);
 
     const liveFavoriteCards = useMemo<MediaRailCardItem[]>(
@@ -247,7 +249,11 @@ export function useDashboardData(settings: Settings) {
                     setActivePlaylist(firstCw.playlistId);
                     navigate(
                         firstCw.contentType === 'episode' ? 'series' : 'movies',
-                        String(firstCw.contentXtreamId)
+                        String(
+                            firstCw.contentType === 'episode'
+                                ? (firstCw.seriesXtreamId ?? firstCw.contentXtreamId)
+                                : firstCw.contentXtreamId
+                        )
                     );
                 },
             };

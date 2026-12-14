@@ -31,8 +31,9 @@ async fn persist_stalker_session_if_updated(
         if account_info.is_some() {
             playlist.stalker_account_info = account_info;
         }
-        let _ = state.db.upsert_playlist(playlist).await;
+        let _ = state.db.upsert_playlist(playlist.clone()).await;
     }
+    state.ensure_stalker_watchdog(&playlist);
 }
 
 #[tauri::command]
@@ -195,4 +196,18 @@ pub async fn stalker_get_epg_info(
         .await?;
     persist_stalker_session_if_updated(&state, pl, &client, None).await;
     Ok(res)
+}
+
+#[tauri::command]
+pub async fn stalker_watchdog_ping(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    init: Option<bool>,
+) -> Result<(), AppError> {
+    let pl = load_playlist_or_err(&state, &playlist_id).await?;
+    let cfg = StalkerConfig::from_playlist(&pl)?;
+    let client = StalkerClient::new(cfg, state.portal_http.clone());
+    client.watchdog_ping(init.unwrap_or(false), None).await?;
+    persist_stalker_session_if_updated(&state, pl, &client, None).await;
+    Ok(())
 }

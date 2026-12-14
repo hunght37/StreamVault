@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod protocols;
+pub mod stalker_watchdog;
 pub mod state;
 
 use sv_media::recover_stale_recordings_on_startup;
@@ -188,6 +189,7 @@ pub fn run() {
             commands::portals_stalker::stalker_create_link,
             commands::portals_stalker::stalker_get_short_epg,
             commands::portals_stalker::stalker_get_epg_info,
+            commands::portals_stalker::stalker_watchdog_ping,
             commands::portals::reset_host_connectivity_guard,
             // epg
             commands::epg::import_xmltv,
@@ -255,7 +257,9 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<AppState>() {
+                state.stop_all_stalker_watchdogs();
                 state.mpv.dispose_all();
+                state.wgl.dispose_all();
                 let _ = state.external_player.close_external_player(None);
                 state.download_manager.shutdown();
                 state.dvr_scheduler.shutdown();

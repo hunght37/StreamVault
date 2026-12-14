@@ -7,9 +7,81 @@ use crate::error::ParserError;
 
 pub const DEFAULT_XMLTV_CHANNEL_BATCH_SIZE: usize = 100;
 pub const DEFAULT_XMLTV_PROGRAM_BATCH_SIZE: usize = 1000;
+pub const DEFAULT_XMLTV_MAX_DECOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 const XZ_MAGIC: [u8; 6] = [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00];
+
+#[derive(Debug)]
+pub(crate) struct DecompressionLimitError {
+    pub limit: u64,
+}
+
+impl std::fmt::Display for DecompressionLimitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "XMLTV stream exceeded maximum decompressed size of {} bytes",
+            self.limit
+        )
+    }
+}
+
+impl std::error::Error for DecompressionLimitError {}
+
+struct BoundedReader<R> {
+    inner: R,
+    limit: u64,
+    bytes_read: u64,
+    exceeded: bool,
+}
+
+impl<R> BoundedReader<R> {
+    fn new(inner: R, limit: u64) -> Self {
+        Self {
+            inner,
+            limit,
+            bytes_read: 0,
+            exceeded: false,
+        }
+    }
+}
+
+impl<R: Read> Read for BoundedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.exceeded {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                DecompressionLimitError { limit: self.limit },
+            ));
+        }
+
+        // Read up to (limit + 1) total bytes so overflow is detected rather than truncated.
+        let max_total = self.limit.saturating_add(1);
+        let remaining_with_probe = max_total.saturating_sub(self.bytes_read).max(1);
+        let to_read = (buf.len() as u64).min(remaining_with_probe) as usize;
+        let n = self.inner.read(&mut buf[..to_read])?;
+        if n == 0 {
+            return Ok(0);
+        }
+
+        let next_total = self.bytes_read.saturating_add(n as u64);
+        if next_total > self.limit {
+            self.bytes_read = next_total;
+            self.exceeded = true;
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                DecompressionLimitError { limit: self.limit },
+            ));
+        }
+
+        self.bytes_read = next_total;
+        Ok(n)
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum XmltvCompression {
@@ -27,6 +99,7 @@ pub struct XmltvParseOptions {
     pub compression: XmltvCompression,
     pub channel_batch_size: usize,
     pub program_batch_size: usize,
+    pub max_decompressed_bytes: Option<u64>,
 }
 
 impl Default for XmltvParseOptions {
@@ -37,6 +110,7 @@ impl Default for XmltvParseOptions {
             compression: XmltvCompression::Auto,
             channel_batch_size: DEFAULT_XMLTV_CHANNEL_BATCH_SIZE,
             program_batch_size: DEFAULT_XMLTV_PROGRAM_BATCH_SIZE,
+            max_decompressed_bytes: Some(DEFAULT_XMLTV_MAX_DECOMPRESSED_BYTES),
         }
     }
 }
@@ -60,10 +134,27 @@ pub(crate) fn open_xmltv_decoder<'a, R: BufRead + 'a>(
     let detected = detect_compression(head, options);
 
     Ok(match detected {
-        XmltvCompression::Gzip => Box::new(BufReader::new(MultiGzDecoder::new(replay))),
-        XmltvCompression::Xz => Box::new(BufReader::new(XzDecoder::new(replay))),
-        XmltvCompression::None | XmltvCompression::Auto => Box::new(replay),
+        XmltvCompression::Gzip => {
+            wrap_bounded(MultiGzDecoder::new(replay), options.max_decompressed_bytes)
+        }
+        XmltvCompression::Xz => {
+            wrap_bounded(XzDecoder::new(replay), options.max_decompressed_bytes)
+        }
+        XmltvCompression::None | XmltvCompression::Auto => match options.max_decompressed_bytes {
+            Some(limit) => Box::new(BufReader::new(BoundedReader::new(replay, limit))),
+            None => Box::new(replay),
+        },
     })
+}
+
+fn wrap_bounded<'a, R: Read + 'a>(
+    inner: R,
+    max_decompressed_bytes: Option<u64>,
+) -> Box<dyn BufRead + 'a> {
+    match max_decompressed_bytes {
+        Some(limit) => Box::new(BufReader::new(BoundedReader::new(inner, limit))),
+        None => Box::new(BufReader::new(inner)),
+    }
 }
 
 fn detect_compression(prefix: &[u8], options: &XmltvParseOptions) -> XmltvCompression {

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
+use axum::http::header::VARY;
 use axum::http::{HeaderMap, HeaderName, HeaderValue};
 use rand::rngs::OsRng;
 use rand::RngCore;
@@ -99,8 +100,39 @@ pub(crate) fn copy_safe_response_headers(
     }
 }
 
-pub(crate) fn apply_cors_headers(headers: &mut HeaderMap) {
-    headers.insert("access-control-allow-origin", HeaderValue::from_static("*"));
+const DEFAULT_ALLOWED_CORS_ORIGIN: &str = "http://tauri.localhost";
+
+pub(crate) fn resolve_allowed_cors_origin(request_origin: Option<&str>) -> String {
+    if let Some(raw) = request_origin {
+        let trimmed = raw.trim();
+        if matches!(
+            trimmed,
+            "http://tauri.localhost" | "https://tauri.localhost" | "tauri://localhost"
+        ) {
+            return trimmed.to_string();
+        }
+        for prefix in ["http://localhost", "http://127.0.0.1"] {
+            if let Some(rest) = trimmed.strip_prefix(prefix) {
+                if rest.is_empty()
+                    || (rest.starts_with(':')
+                        && !rest[1..].is_empty()
+                        && rest[1..].bytes().all(|b| b.is_ascii_digit())
+                        && rest[1..].parse::<u16>().is_ok())
+                {
+                    return trimmed.to_string();
+                }
+            }
+        }
+    }
+    DEFAULT_ALLOWED_CORS_ORIGIN.to_string()
+}
+
+pub(crate) fn apply_cors_headers(headers: &mut HeaderMap, request_origin: Option<&str>) {
+    let allowed = resolve_allowed_cors_origin(request_origin);
+    let origin_val = HeaderValue::from_str(&allowed)
+        .unwrap_or_else(|_| HeaderValue::from_static(DEFAULT_ALLOWED_CORS_ORIGIN));
+    headers.insert("access-control-allow-origin", origin_val);
+    headers.insert(VARY, HeaderValue::from_static("Origin"));
     headers.insert(
         "access-control-allow-methods",
         HeaderValue::from_static("GET, HEAD, OPTIONS"),

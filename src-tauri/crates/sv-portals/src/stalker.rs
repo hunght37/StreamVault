@@ -43,16 +43,7 @@ impl StalkerClient {
         let cfg = self.snapshot_config().await;
         let token = cfg.token.clone();
         match self.raw_json(&cfg, &cfg.portal_url, params, token.as_deref(), cancel).await {
-            Ok(val) => {
-                if let Some(err_str) = val
-                    .get("js")
-                    .and_then(|js| js.get("error"))
-                    .and_then(|e| e.as_str())
-                {
-                    return Err(AppError::portal(format!("Stalker error: {err_str}")));
-                }
-                Ok(val)
-            }
+            Ok(val) => check_stalker_js_error(val),
             Err(AppError::Auth { .. }) => {
                 {
                     let mut guard = self.config.lock().await;
@@ -61,8 +52,10 @@ impl StalkerClient {
                 }
                 let auth = self.authenticate(cancel).await?;
                 let updated = self.snapshot_config().await;
-                self.raw_json(&updated, &updated.portal_url, params, Some(&auth.token), cancel)
-                    .await
+                let val = self
+                    .raw_json(&updated, &updated.portal_url, params, Some(&auth.token), cancel)
+                    .await?;
+                check_stalker_js_error(val)
             }
             Err(other) => Err(other),
         }
@@ -166,4 +159,20 @@ pub(crate) fn val_as_i64(val: &Value) -> Option<i64> {
         Value::String(s) => s.trim().parse::<i64>().ok(),
         _ => None,
     }
+}
+
+fn check_stalker_js_error(val: Value) -> Result<Value, AppError> {
+    if let Some(err_val) = val.get("js").and_then(|js| js.get("error")) {
+        match err_val {
+            Value::Null | Value::Bool(false) => {}
+            Value::String(s) if s.trim().is_empty() => {}
+            Value::String(s) => {
+                return Err(AppError::portal(format!("Stalker error: {s}")));
+            }
+            other => {
+                return Err(AppError::portal(format!("Stalker error: {other}")));
+            }
+        }
+    }
+    Ok(val)
 }

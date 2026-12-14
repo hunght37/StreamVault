@@ -8,6 +8,7 @@ import {
     toggleFavorite,
 } from '../../ipc/tauriBridge';
 import {
+    useParentalStore,
     usePlayerStore,
     useSettingsStore,
     useSourcesStore,
@@ -19,6 +20,10 @@ import {
     type FavoriteFolder,
 } from './FavoriteFoldersPanel';
 import { FavoriteItemCard } from './FavoriteItemCard';
+import {
+    resolveCollectionPlayback,
+    resolveCollectionPlaybackSync,
+} from './resolveCollectionPlayback';
 
 type TypeFilter = 'all' | 'live' | 'movie' | 'series';
 
@@ -47,7 +52,9 @@ export function GlobalFavoritesPage() {
     const { t } = useTranslation();
     const settings = useSettingsStore((s) => s.settings);
     const patchSettings = useSettingsStore((s) => s.patchSettings);
+    const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
+    const parentalActive = useParentalStore((s) => Boolean(s.status?.active));
     const requestPlayback = usePlayerStore((s) => s.requestPlayback);
     const pushToast = useToastStore((s) => s.pushToast);
 
@@ -79,7 +86,7 @@ export function GlobalFavoritesPage() {
         } finally {
             setLoading(false);
         }
-    }, [scopePlaylistId, typeFilter]);
+    }, [scopePlaylistId, typeFilter, parentalActive]);
 
     useEffect(() => {
         void load();
@@ -216,18 +223,68 @@ export function GlobalFavoritesPage() {
         }
     };
 
-    const handlePlay = (row: FavoriteRow) => {
+    const handlePlay = async (row: FavoriteRow) => {
         const isLive = row.type === 'live';
-        requestPlayback({
-            streamUrl: '',
-            title: row.title,
-            isLive,
+        const contentType = isLive
+            ? 'live'
+            : row.type === 'series'
+              ? 'episode'
+              : 'vod';
+        const source = {
             playlistId: row.playlistId,
-            contentId: row.id,
+            title: row.title,
+            contentType,
             xtreamId: row.xtreamId,
-            contentType: isLive ? 'live' : row.type === 'series' ? 'episode' : 'vod',
-            posterUrl: row.posterUrl,
-        });
+            contentId: row.id,
+        } as const;
+        const dispatchPlayback = (resolved: {
+            streamUrl: string;
+            headers?: Record<string, string>;
+            drm?: import('../../types').ChannelDrm;
+        }) => {
+            requestPlayback({
+                streamUrl: resolved.streamUrl,
+                title: row.title,
+                headers: resolved.headers,
+                drm: resolved.drm,
+                isLive,
+                playlistId: row.playlistId,
+                contentId: row.id,
+                xtreamId: row.xtreamId,
+                contentType,
+                posterUrl: row.posterUrl,
+            });
+        };
+
+        const syncResolved = resolveCollectionPlaybackSync(
+            source,
+            playlists,
+            settings.streamFormat
+        );
+        if (syncResolved?.streamUrl) {
+            dispatchPlayback(syncResolved);
+            return;
+        }
+        try {
+            const resolved = await resolveCollectionPlayback(
+                source,
+                playlists,
+                settings.streamFormat
+            );
+            if (!resolved?.streamUrl) {
+                pushToast({
+                    message: t('EMBEDDED_MPV.PLAYER.PLAYBACK_FAILED'),
+                    variant: 'danger',
+                });
+                return;
+            }
+            dispatchPlayback(resolved);
+        } catch (err) {
+            pushToast({
+                message: err instanceof Error ? err.message : String(err),
+                variant: 'danger',
+            });
+        }
     };
 
     const typeOptions = [
@@ -308,7 +365,7 @@ export function GlobalFavoritesPage() {
                                     onDragStart={setDraggedId}
                                     onDropOn={handleDropOn}
                                     onMove={handleMove}
-                                    onPlay={handlePlay}
+                                    onPlay={(target) => void handlePlay(target)}
                                     onAssignFolder={handleAssignFolder}
                                     onRemove={(target) => void handleRemoveFavorite(target)}
                                 />

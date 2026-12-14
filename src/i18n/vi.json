@@ -128,7 +128,12 @@
                 "PLAYLIST_EXPORT_SUCCESS": "Đã xuất danh sách phát thành công.",
                 "PLAYLIST_EXPORT_ERROR": "Xuất danh sách phát thất bại.",
                 "COPY_URL": "Sao chép URL",
-                "URL_COPIED": "Đã sao chép URL vào bộ nhớ tạm"
+                "URL_COPIED": "Đã sao chép URL vào bộ nhớ tạm",
+                "CONNECTIONS": "Kết nối: {{active}} / {{max}}",
+                "TIMEZONE": "Múi giờ: {{timezone}}",
+                "LOGIN": "Tài khoản: {{login}}",
+                "PLAN": "Gói cước: {{plan}}",
+                "EXPIRES": "Hết hạn: {{date}}"
             },
             "REMOVE_DIALOG": {
                 "MESSAGE": "Bạn có chắc muốn xóa nguồn này? Các bản tải xuống ngoại tuyến và bản ghi DVR vẫn được giữ lại.",
@@ -212,7 +217,9 @@
             "URL_VALIDATION_ERROR": "Nhập URL http:// hoặc https:// hợp lệ.",
             "VALIDATING": "Đang xác thực cổng…",
             "VALIDATED_EXPIRES": "Đã xác thực cổng. Hết hạn {{date}}.",
-            "AUTH_FAILED": "Xác thực với cổng thất bại. Kiểm tra lại URL và địa chỉ MAC."
+            "AUTH_FAILED": "Xác thực với cổng thất bại. Kiểm tra lại URL và địa chỉ MAC.",
+            "PORTAL_MODE_FULL": "Ministra đầy đủ",
+            "PORTAL_MODE_SIMPLE": "Đơn giản"
         },
         "SHOW_PASSWORD": "Hiện mật khẩu",
         "FILTER_BY_NAME": "Lọc theo tên",
@@ -489,7 +496,14 @@
         "CATCHUP_AVAILABLE": "Có xem lại",
         "CATCHUP_AVAILABLE_DAYS": "Xem lại · {{days}} ngày",
         "NO_CHANNELS_FOUND": "Không tìm thấy kênh nào",
-        "TRY_DIFFERENT_SEARCH": "Hãy thử từ khóa tìm kiếm khác"
+        "TRY_DIFFERENT_SEARCH": "Hãy thử từ khóa tìm kiếm khác",
+        "RADIO": "Radio",
+        "TOGGLE_COMPACT_ROWS": "Chuyển chế độ dòng thu gọn",
+        "CHANNEL_ACTIONS": "Thao tác cho {{name}}",
+        "SHOW_GROUP": "Hiện {{name}}",
+        "HIDE_GROUP": "Ẩn {{name}}",
+        "HIDDEN": "Đang ẩn",
+        "VISIBLE": "Đang hiện"
     },
     "EPG": {
         "NEXT_DAY": "Ngày sau",

@@ -320,10 +320,14 @@ impl WglContext {
                 0,
             ];
             let core_rc = unsafe { create_attribs(hdc, std::ptr::null_mut(), attribs.as_ptr()) };
-            if !core_rc.is_null() && unsafe { wglMakeCurrent(hdc, core_rc) } != 0 {
-                unsafe { wglDeleteContext(temp_rc) };
-                hglrc = core_rc;
-                is_core_3_2 = true;
+            if !core_rc.is_null() {
+                if unsafe { wglMakeCurrent(hdc, core_rc) } != 0 {
+                    unsafe { wglDeleteContext(temp_rc) };
+                    hglrc = core_rc;
+                    is_core_3_2 = true;
+                } else {
+                    unsafe { wglDeleteContext(core_rc) };
+                }
             }
         }
 

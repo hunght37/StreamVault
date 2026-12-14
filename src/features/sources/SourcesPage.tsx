@@ -6,6 +6,7 @@ import {
     cancelDbOperation,
     deletePlaylist,
     exportM3u,
+    getPlaylist,
     onDbOperationProgress,
     refreshPlaylist,
     updatePlaylist,
@@ -73,14 +74,22 @@ export function SourcesPage() {
     useEffect(() => {
         let unlisten: (() => void) | undefined;
         void onDbOperationProgress((evt) => {
-            setOperationProgress(evt);
+            if (
+                evt.phase === 'completed' ||
+                evt.phase === 'canceled' ||
+                evt.phase === 'failed'
+            ) {
+                clearOperationProgress(evt.operationId);
+            } else {
+                setOperationProgress(evt);
+            }
         }).then((fn) => {
             unlisten = fn;
         });
         return () => {
             unlisten?.();
         };
-    }, [setOperationProgress]);
+    }, [setOperationProgress, clearOperationProgress]);
 
     const filteredPlaylists = useMemo(() => {
         const needle = filterTerm.trim().toLowerCase();
@@ -140,7 +149,15 @@ export function SourcesPage() {
             return;
         }
         try {
-            const updated = await updatePlaylist({ ...pl, title: trimmed });
+            const isM3u =
+                pl.type === 'm3u-file' ||
+                pl.type === 'm3u-text' ||
+                pl.type === 'm3u-url';
+            const base =
+                isM3u && !Array.isArray(pl.items)
+                    ? ((await getPlaylist(pl._id)) ?? pl)
+                    : pl;
+            const updated = await updatePlaylist({ ...base, title: trimmed });
             upsertPlaylistLocal(updated);
             setEditingId(null);
             pushToast({

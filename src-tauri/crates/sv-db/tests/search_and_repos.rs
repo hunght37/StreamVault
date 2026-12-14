@@ -371,7 +371,7 @@ async fn parental_lock_filters_catalog_collections_dashboard_and_search() {
 
     // 4. Favorites
     let favs = db
-        .list_favorites(Some("xt-lock".into()), None, false, 50)
+        .list_favorites(Some("xt-lock".into()), None, 50)
         .await
         .unwrap();
     assert_eq!(favs.len(), 1);

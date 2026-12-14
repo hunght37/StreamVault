@@ -1,4 +1,4 @@
-use std::io::Cursor;
+use std::io::{BufReader, Cursor, Read};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sv_core::{
@@ -7,15 +7,72 @@ use sv_core::{
 };
 use sv_db::epg::{
     delete_epg_mapping as db_delete_epg_mapping, get_epg_channels as db_get_epg_channels,
-    search_epg_channels as db_search_epg_channels, upsert_epg_batch,
+    search_epg_channels as db_search_epg_channels,
 };
 use sv_parsers::{parse_xmltv_stream_with_options, XmltvBatch, XmltvParseOptions};
+use sv_portals::PortalCancelToken;
 use tauri::State;
 
 use crate::commands::portals::XmltvImportResult;
 use crate::state::AppState;
 
 const XMLTV_MAX_REDIRECTS: usize = 5;
+const XMLTV_STREAM_CHUNK_QUEUE: usize = 8;
+const XMLTV_BATCH_WRITE_QUEUE: usize = 4;
+
+struct PortalCancelGuard<'a> {
+    state: &'a AppState,
+    op_id: String,
+}
+
+impl Drop for PortalCancelGuard<'_> {
+    fn drop(&mut self) {
+        self.state.remove_portal_cancel(&self.op_id);
+    }
+}
+
+struct ChannelReader {
+    rx: tokio::sync::mpsc::Receiver<Result<Vec<u8>, AppError>>,
+    current: Cursor<Vec<u8>>,
+    eof: bool,
+}
+
+impl ChannelReader {
+    fn new(rx: tokio::sync::mpsc::Receiver<Result<Vec<u8>, AppError>>) -> Self {
+        Self {
+            rx,
+            current: Cursor::new(Vec::new()),
+            eof: false,
+        }
+    }
+}
+
+impl Read for ChannelReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let n = self.current.read(buf)?;
+            if n > 0 {
+                return Ok(n);
+            }
+            if self.eof {
+                return Ok(0);
+            }
+            match self.rx.blocking_recv() {
+                Some(Ok(chunk)) => {
+                    self.current = Cursor::new(chunk);
+                }
+                Some(Err(err)) => {
+                    self.eof = true;
+                    return Err(std::io::Error::other(err.to_string()));
+                }
+                None => {
+                    self.eof = true;
+                    return Ok(0);
+                }
+            }
+        }
+    }
+}
 
 #[tauri::command]
 pub async fn import_xmltv(
@@ -26,44 +83,117 @@ pub async fn import_xmltv(
     let trimmed = url.trim().to_string();
     let op_id = operation_id.unwrap_or_else(|| "import-xmltv".to_string());
     let cancel = state.register_portal_cancel(&op_id);
+    let _cancel_guard = PortalCancelGuard {
+        state: &state,
+        op_id: op_id.clone(),
+    };
     let policy = state.url_safety_policy_for(&trimmed);
 
-    let fetch_res = fetch_xmltv_bytes(&trimmed, policy, &cancel).await;
-    state.remove_portal_cancel(&op_id);
-    let (bytes, content_type) = fetch_res?;
+    let (mut resp, content_type) = open_xmltv_response(&trimmed, policy, &cancel).await?;
 
-    let mut channels = Vec::new();
-    let mut programs = Vec::new();
-    let stats = parse_xmltv_stream_with_options(
-        Cursor::new(bytes),
-        XmltvParseOptions {
-            source_url: Some(trimmed.clone()),
-            content_type,
-            ..Default::default()
-        },
-        |batch| {
-            if cancel.is_cancelled() {
-                return Err(AppError::Cancelled {
-                    operation_id: Some(op_id.clone()),
-                });
-            }
-            match batch {
-                XmltvBatch::Channels(ch) => channels.extend(ch),
-                XmltvBatch::Programs(pr) => programs.extend(pr),
-            }
-            Ok(())
-        },
-    )
-    .map_err(|e| AppError::portal(format!("Failed to parse XMLTV: {e}")))?;
+    let (chunk_tx, chunk_rx) =
+        tokio::sync::mpsc::channel::<Result<Vec<u8>, AppError>>(XMLTV_STREAM_CHUNK_QUEUE);
+    let (batch_tx, mut batch_rx) = tokio::sync::mpsc::channel::<XmltvBatch>(XMLTV_BATCH_WRITE_QUEUE);
 
-    let source_label = trimmed;
-    state
-        .db
-        .write(op_id, move |conn, ctx| {
-            upsert_epg_batch(conn, ctx, &source_label, &channels, &programs, true)?;
-            Ok(())
-        })
-        .await?;
+    let cancel_fetch = cancel.clone();
+    let fetch_url = trimmed.clone();
+    let fetch_fut = async move {
+        loop {
+            let chunk_res = tokio::select! {
+                biased;
+                _ = cancel_fetch.cancelled() => {
+                    let err = match cancel_fetch.check() {
+                        Err(err) => err,
+                        Ok(()) => AppError::Cancelled { operation_id: None },
+                    };
+                    let _ = chunk_tx.send(Err(err.clone())).await;
+                    return Err(err);
+                }
+                res = resp.chunk() => res,
+            };
+            match chunk_res {
+                Ok(Some(bytes)) => {
+                    if chunk_tx.send(Ok(bytes.to_vec())).await.is_err() {
+                        return Ok(());
+                    }
+                }
+                Ok(None) => return Ok(()),
+                Err(e) => {
+                    let err = AppError::network(format!(
+                        "Failed reading XMLTV body {}: {e}",
+                        redact_url(&fetch_url)
+                    ));
+                    let _ = chunk_tx.send(Err(err.clone())).await;
+                    return Err(err);
+                }
+            }
+        }
+    };
+
+    let cancel_parse = cancel.clone();
+    let op_id_parse = op_id.clone();
+    let source_parse = trimmed.clone();
+    let parse_handle = tokio::task::spawn_blocking(move || {
+        let reader = BufReader::new(ChannelReader::new(chunk_rx));
+        parse_xmltv_stream_with_options(
+            reader,
+            XmltvParseOptions {
+                source_url: Some(source_parse),
+                content_type,
+                ..Default::default()
+            },
+            |batch| {
+                if cancel_parse.is_cancelled() {
+                    return Err(AppError::Cancelled {
+                        operation_id: Some(op_id_parse.clone()),
+                    });
+                }
+                batch_tx
+                    .blocking_send(batch)
+                    .map_err(|_| AppError::internal("XMLTV DB batch writer stopped"))
+            },
+        )
+        .map_err(|e| AppError::portal(format!("Failed to parse XMLTV: {e}")))
+    });
+
+    let parse_fut = async move {
+        parse_handle
+            .await
+            .map_err(|e| AppError::internal(format!("XMLTV parser task failed: {e}")))?
+    };
+
+    let db = state.db.clone();
+    let op_id_db = op_id.clone();
+    let source_db = trimmed.clone();
+    let write_fut = async move {
+        let mut first_write = true;
+        while let Some(batch) = batch_rx.recv().await {
+            let refresh = first_write;
+            first_write = false;
+            let (channels, programs) = match batch {
+                XmltvBatch::Channels(ch) => (ch, Vec::new()),
+                XmltvBatch::Programs(pr) => (Vec::new(), pr),
+            };
+            db.upsert_epg_batch(
+                op_id_db.clone(),
+                source_db.clone(),
+                channels,
+                programs,
+                refresh,
+            )
+            .await?;
+        }
+        Ok::<bool, AppError>(first_write)
+    };
+
+    let ((), stats, still_unflushed) = tokio::try_join!(fetch_fut, parse_fut, write_fut)?;
+
+    if still_unflushed {
+        state
+            .db
+            .upsert_epg_batch(op_id, trimmed, Vec::new(), Vec::new(), true)
+            .await?;
+    }
 
     Ok(XmltvImportResult {
         total_channels: stats.total_channels,
@@ -71,11 +201,11 @@ pub async fn import_xmltv(
     })
 }
 
-async fn fetch_xmltv_bytes(
+async fn open_xmltv_response(
     raw_url: &str,
     initial_policy: UrlSafetyPolicy,
-    cancel: &sv_portals::PortalCancelToken,
-) -> Result<(Vec<u8>, Option<String>), AppError> {
+    cancel: &PortalCancelToken,
+) -> Result<(reqwest::Response, Option<String>), AppError> {
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -126,11 +256,7 @@ async fn fetch_xmltv_bytes(
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| AppError::network(format!("Failed reading XMLTV body: {e}")))?;
-        return Ok((bytes.to_vec(), content_type));
+        return Ok((resp, content_type));
     }
 
     Err(AppError::network("Too many redirects fetching XMLTV feed"))

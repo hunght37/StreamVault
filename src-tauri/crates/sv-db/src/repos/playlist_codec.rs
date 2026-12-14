@@ -119,6 +119,48 @@ pub fn build_playlist_payload_json(playlist: &Playlist) -> DbResult<Option<Strin
     }
 }
 
+pub fn merge_external_payload_metadata(
+    existing_raw: &str,
+    playlist: &Playlist,
+) -> DbResult<Option<String>> {
+    let has_meta_update = playlist.hidden_group_titles.is_some()
+        || playlist.header.is_some()
+        || playlist.update_state.is_some()
+        || playlist.is_temporary.is_some();
+    if !has_meta_update {
+        return Ok(None);
+    }
+
+    let Ok(Value::Object(mut obj)) = serde_json::from_str::<Value>(existing_raw) else {
+        return Ok(None);
+    };
+    let original = obj.clone();
+
+    if let Some(hidden) = &playlist.hidden_group_titles {
+        obj.insert("hiddenGroupTitles".into(), json!(hidden));
+    }
+    if let Some(header) = &playlist.header {
+        obj.insert("header".into(), header.clone());
+        if let Some(Value::Object(pl_obj)) = obj.get_mut("playlist") {
+            pl_obj.insert("header".into(), header.clone());
+        }
+    }
+    if let Some(v) = playlist.update_state {
+        obj.insert("updateState".into(), json!(v));
+    }
+    if let Some(v) = playlist.is_temporary {
+        obj.insert("isTemporary".into(), json!(v));
+    }
+
+    if obj == original {
+        return Ok(None);
+    }
+
+    serde_json::to_string(&Value::Object(obj))
+        .map(Some)
+        .map_err(|e| AppError::internal(format!("payload json encode failed: {e}")))
+}
+
 pub fn row_to_playlist(row: &rusqlite::Row<'_>) -> rusqlite::Result<Playlist> {
     let pt_str: String = row.get("type")?;
     let payload_str: Option<String> = row.get("effective_payload")?;

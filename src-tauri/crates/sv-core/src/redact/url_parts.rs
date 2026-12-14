@@ -28,6 +28,7 @@ const SENSITIVE_KEY_NAMES: &[&str] = &[
     "signature1",
     "signature2",
     "sn",
+    "stalkersessionidentity",
     "token",
     "username",
     "vlcplayerarguments",
@@ -49,6 +50,7 @@ const SENSITIVE_KEY_SUFFIXES: &[&str] = &[
     "signature",
     "signature1",
     "signature2",
+    "stalkersessionidentity",
     "token",
     "username",
 ];

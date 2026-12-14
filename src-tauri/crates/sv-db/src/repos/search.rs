@@ -90,6 +90,7 @@ pub fn global_search(
             &opts.search_term,
             &opts.types,
             opts.exclude_hidden,
+            parental_lock_active,
             MAX_CANDIDATE_LIMIT,
         )?);
     }

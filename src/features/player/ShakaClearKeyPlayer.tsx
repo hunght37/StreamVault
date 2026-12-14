@@ -11,13 +11,132 @@ export interface ShakaClearKeyPlayerProps {
     target: PlaybackTarget;
     onTimeUpdate?: (positionSeconds: number, durationSeconds?: number) => void;
     onEnded?: () => void;
+    onPlaybackError?: (message: string) => void;
     onClose: () => void;
+}
+
+interface ShakaRequestLike {
+    uris?: string[];
+}
+
+interface ShakaNetworkingEngineLike {
+    registerRequestFilter?: (
+        filter: (type: unknown, request: ShakaRequestLike) => Promise<void> | void
+    ) => void;
+    unregisterRequestFilter?: (
+        filter: (type: unknown, request: ShakaRequestLike) => Promise<void> | void
+    ) => void;
+}
+
+function createLoopbackRequestFilter(
+    proxiedUrl: string,
+    fallbackUpstreamUrl: string,
+    headers: Record<string, string> | undefined
+): ((type: unknown, request: ShakaRequestLike) => Promise<void>) | null {
+    let proxyUrlObj: URL;
+    try {
+        proxyUrlObj = new URL(proxiedUrl);
+    } catch {
+        return null;
+    }
+    const hasProxyQuery =
+        proxyUrlObj.searchParams.has('url') &&
+        (proxyUrlObj.pathname === '/stream' ||
+            proxyUrlObj.searchParams.has('token'));
+    if (!hasProxyQuery) {
+        return null;
+    }
+
+    const proxyOrigin = proxyUrlObj.origin;
+    const proxyPathname = proxyUrlObj.pathname;
+    const proxyToken = proxyUrlObj.searchParams.get('token');
+    const upstreamBaseUrl =
+        proxyUrlObj.searchParams.get('url') || fallbackUpstreamUrl;
+    const proxyCache = new Map<string, string>([[upstreamBaseUrl, proxiedUrl]]);
+
+    const rewriteUri = async (rawUri: string): Promise<string> => {
+        if (!rawUri || rawUri.startsWith('data:') || rawUri.startsWith('blob:')) {
+            return rawUri;
+        }
+        let parsed: URL;
+        try {
+            parsed = new URL(rawUri, proxiedUrl);
+        } catch {
+            return rawUri;
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return rawUri;
+        }
+
+        let resolvedUpstream: string;
+        if (parsed.origin === proxyOrigin) {
+            if (
+                parsed.pathname === proxyPathname &&
+                parsed.searchParams.has('url')
+            ) {
+                if (proxyToken && !parsed.searchParams.get('token')) {
+                    parsed.searchParams.set('token', proxyToken);
+                    return parsed.toString();
+                }
+                return rawUri;
+            }
+            const relPath =
+                parsed.pathname.replace(/^\/+/u, '') +
+                parsed.search +
+                parsed.hash;
+            try {
+                resolvedUpstream = new URL(relPath, upstreamBaseUrl).toString();
+            } catch {
+                return rawUri;
+            }
+        } else {
+            resolvedUpstream = parsed.toString();
+        }
+
+        const cached = proxyCache.get(resolvedUpstream);
+        if (cached) {
+            return cached;
+        }
+
+        if (headers && Object.keys(headers).length > 0) {
+            try {
+                const candidate = await getShakaProxyUrl(resolvedUpstream, headers);
+                const parsedCandidate = new URL(candidate);
+                if (parsedCandidate.searchParams.get('url') === resolvedUpstream) {
+                    proxyCache.set(resolvedUpstream, candidate);
+                    return candidate;
+                }
+            } catch {
+                // Fall back to synchronous token-preserving proxy URL
+            }
+        }
+
+        const next = new URL(proxiedUrl);
+        next.search = '';
+        next.searchParams.set('url', resolvedUpstream);
+        if (proxyToken) {
+            next.searchParams.set('token', proxyToken);
+        }
+        const built = next.toString();
+        proxyCache.set(resolvedUpstream, built);
+        return built;
+    };
+
+    return async (_type: unknown, request: ShakaRequestLike) => {
+        if (!Array.isArray(request?.uris) || request.uris.length === 0) {
+            return;
+        }
+        request.uris = await Promise.all(
+            request.uris.map((uri) => rewriteUri(uri))
+        );
+    };
 }
 
 export function ShakaClearKeyPlayer({
     target,
     onTimeUpdate,
     onEnded,
+    onPlaybackError,
     onClose,
 }: ShakaClearKeyPlayerProps) {
     const { t } = useTranslation();
@@ -46,7 +165,14 @@ export function ShakaClearKeyPlayer({
         if (!videoEl) return;
 
         let cancelled = false;
-        let playerInstance: { destroy: () => Promise<void> } | null = null;
+        let playerInstance: {
+            destroy: () => Promise<void>;
+            getNetworkingEngine?: () => ShakaNetworkingEngineLike | null;
+        } | null = null;
+        let networkingEngine: ShakaNetworkingEngineLike | null = null;
+        let requestFilter:
+            | ((type: unknown, request: ShakaRequestLike) => Promise<void>)
+            | null = null;
 
         const initShaka = async () => {
             setLoading(true);
@@ -64,8 +190,24 @@ export function ShakaClearKeyPlayer({
                 if (cancelled) return;
 
                 const player = new shaka.Player();
-                playerInstance = player;
+                playerInstance = player as unknown as typeof playerInstance;
                 await player.attach(videoEl);
+                if (cancelled) return;
+
+                networkingEngine =
+                    (
+                        player as unknown as {
+                            getNetworkingEngine?: () => ShakaNetworkingEngineLike | null;
+                        }
+                    ).getNetworkingEngine?.() ?? null;
+                requestFilter = createLoopbackRequestFilter(
+                    proxiedUrl,
+                    target.streamUrl,
+                    headers
+                );
+                if (networkingEngine && requestFilter) {
+                    networkingEngine.registerRequestFilter?.(requestFilter);
+                }
 
                 if (
                     target.drm?.clearKeys &&
@@ -89,8 +231,10 @@ export function ShakaClearKeyPlayer({
                 }
             } catch (err) {
                 if (!cancelled) {
-                    setError(err instanceof Error ? err.message : String(err));
+                    const msg = err instanceof Error ? err.message : String(err);
+                    setError(msg);
                     setLoading(false);
+                    onPlaybackError?.(msg);
                 }
             }
         };
@@ -99,11 +243,18 @@ export function ShakaClearKeyPlayer({
 
         return () => {
             cancelled = true;
+            if (networkingEngine && requestFilter) {
+                try {
+                    networkingEngine.unregisterRequestFilter?.(requestFilter);
+                } catch {
+                    // Ignore if NetworkingEngine is already torn down
+                }
+            }
             if (playerInstance) {
                 void playerInstance.destroy().catch(() => {});
             }
         };
-    }, [target, unsupportedDrm]);
+    }, [target, unsupportedDrm, onPlaybackError]);
 
     return (
         <div

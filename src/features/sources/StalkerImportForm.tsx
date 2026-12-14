@@ -189,7 +189,10 @@ export function StalkerImportForm({
                     className="text-[length:var(--app-text-xs)] text-[var(--app-status-ok)] bg-[var(--app-hover-overlay)] rounded-[var(--app-radius-md)] px-3 py-2"
                 >
                     {probeResult.portalUrl} (
-                    {probeResult.isFullPortal ? 'Full Ministra' : 'Simple'})
+                    {probeResult.isFullPortal
+                        ? t('HOME.STALKER_PORTAL.PORTAL_MODE_FULL')
+                        : t('HOME.STALKER_PORTAL.PORTAL_MODE_SIMPLE')}
+                    )
                 </div>
             ) : null}
 

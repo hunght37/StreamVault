@@ -1,5 +1,5 @@
 import { Link2, RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, SegmentedControl, StateView } from '../../components/ui';
 import {
@@ -9,12 +9,19 @@ import {
     onDbOperationProgress,
 } from '../../ipc/tauriBridge';
 import {
+    useParentalStore,
     useSettingsStore,
     useSourcesStore,
     useToastStore,
 } from '../../state';
 import type { EpgProgram, EpgViewMode } from '../../types';
-import { buildChannelKey, extractM3uChannelsFromPlaylist, type LiveChannelItem } from '../live/types';
+import {
+    buildChannelKey,
+    extractM3uChannelsFromPlaylist,
+    isM3uPlaylist,
+    loadPlaylistLiveChannels,
+    type LiveChannelItem,
+} from '../live/types';
 import { EpgListView } from './EpgListView';
 import { EpgMappingDialog } from './EpgMappingDialog';
 import { EpgTimeline } from './EpgTimeline';
@@ -32,10 +39,13 @@ export interface EpgPageProps {
 
 export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPageProps) {
     const { t } = useTranslation();
+    const tRef = useRef(t);
+    tRef.current = t;
     const settings = useSettingsStore((s) => s.settings);
     const saveSettings = useSettingsStore((s) => s.saveSettings);
     const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
+    const parentalActive = useParentalStore((s) => s.status?.active ?? false);
     const pushToast = useToastStore((s) => s.pushToast);
 
     const [viewMode, setViewMode] = useState<EpgViewMode>(settings.epgViewMode);
@@ -48,9 +58,14 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
     const [channelFilter, setChannelFilter] = useState('');
     const [onlyWithEpg, setOnlyWithEpg] = useState(false);
     const [selectedChannel, setSelectedChannel] = useState<LiveChannelItem | null>(null);
+    const [loadedChannels, setLoadedChannels] = useState<LiveChannelItem[]>([]);
     const [programsByChannel, setProgramsByChannel] = useState<
         Record<string, EpgProgram[]>
     >({});
+    const fetchedKeysRef = useRef<{ token: number; keys: Set<string> }>({
+        token: 0,
+        keys: new Set(),
+    });
     const [dayOffset, setDayOffset] = useState(0);
     const [anchorSecs, setAnchorSecs] = useState<number | undefined>(undefined);
     const [epgReloadToken, setEpgReloadToken] = useState(0);
@@ -65,15 +80,39 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
         [playlists, activePlaylistId]
     );
 
-    const channels = useMemo(() => {
+    useEffect(() => {
         if (providedChannels) {
-            return providedChannels;
+            return;
         }
-        if (activePlaylist) {
-            return extractM3uChannelsFromPlaylist(activePlaylist);
+        if (!activePlaylist) {
+            setLoadedChannels([]);
+            return;
         }
-        return [];
-    }, [providedChannels, activePlaylist]);
+        if (isM3uPlaylist(activePlaylist) && Array.isArray(activePlaylist.items)) {
+            setLoadedChannels(extractM3uChannelsFromPlaylist(activePlaylist));
+            return;
+        }
+        let cancelled = false;
+        void loadPlaylistLiveChannels(
+            activePlaylist,
+            tRef.current('EPG.LIVE_STREAM')
+        )
+            .then((res) => {
+                if (!cancelled) {
+                    setLoadedChannels(res.channels);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setLoadedChannels([]);
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [providedChannels, activePlaylist, parentalActive]);
+
+    const channels = providedChannels ?? loadedChannels;
 
     const matchingChannels = useMemo(() => {
         const needle = channelFilter.trim().toLowerCase();
@@ -94,57 +133,80 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
     }, [matchingChannels, onlyWithEpg, programsByChannel]);
 
     useEffect(() => {
-        if (!selectedChannel && filteredChannels.length > 0) {
+        if (
+            filteredChannels.length > 0 &&
+            (!selectedChannel ||
+                !filteredChannels.some((c) => c.id === selectedChannel.id))
+        ) {
             setSelectedChannel(filteredChannels[0]);
+        } else if (filteredChannels.length === 0 && selectedChannel) {
+            setSelectedChannel(null);
         }
     }, [selectedChannel, filteredChannels]);
 
     useEffect(() => {
+        if (fetchedKeysRef.current.token !== epgReloadToken) {
+            fetchedKeysRef.current = { token: epgReloadToken, keys: new Set() };
+        }
         let cancelled = false;
         const uniqueKeys = Array.from(
             new Set(
                 matchingChannels
-                    .slice(0, 40)
                     .map((ch) => ch.epgChannelId || ch.name)
-                    .filter(Boolean)
+                    .filter((key) => Boolean(key) && !fetchedKeysRef.current.keys.has(key))
             )
         );
         if (uniqueKeys.length === 0) {
             return;
         }
-        void Promise.all(
-            uniqueKeys.map(async (key) => {
-                const progs = await getEpgPrograms({ channelId: key, limit: 200 }).catch(
-                    () => []
-                );
-                return [key, progs] as const;
-            })
-        ).then((entries) => {
-            if (cancelled) {
-                return;
-            }
-            setProgramsByChannel((prev) => {
-                let changed = false;
-                const next = { ...prev };
-                for (const [k, v] of entries) {
-                    const existing = prev[k];
-                    const same =
-                        existing !== undefined &&
-                        existing.length === v.length &&
-                        existing.every(
-                            (item, idx) =>
-                                item.start === v[idx].start &&
-                                item.stop === v[idx].stop &&
-                                item.title === v[idx].title
-                        );
-                    if (!same) {
-                        next[k] = v;
-                        changed = true;
-                    }
+
+        const BATCH_SIZE = 40;
+        const loadBatches = async () => {
+            for (let i = 0; i < uniqueKeys.length; i += BATCH_SIZE) {
+                if (cancelled) {
+                    return;
                 }
-                return changed ? next : prev;
-            });
-        });
+                const batch = uniqueKeys.slice(i, i + BATCH_SIZE);
+                const entries = await Promise.all(
+                    batch.map(async (key) => {
+                        const progs = await getEpgPrograms({
+                            channelId: key,
+                            limit: 200,
+                        }).catch(() => []);
+                        return [key, progs] as const;
+                    })
+                );
+                if (cancelled) {
+                    return;
+                }
+                for (const [k] of entries) {
+                    fetchedKeysRef.current.keys.add(k);
+                }
+                setProgramsByChannel((prev) => {
+                    let changed = false;
+                    const next = { ...prev };
+                    for (const [k, v] of entries) {
+                        const existing = prev[k];
+                        const same =
+                            existing !== undefined &&
+                            existing.length === v.length &&
+                            existing.every(
+                                (item, idx) =>
+                                    item.start === v[idx].start &&
+                                    item.stop === v[idx].stop &&
+                                    item.title === v[idx].title
+                            );
+                        if (!same) {
+                            next[k] = v;
+                            changed = true;
+                        }
+                    }
+                    return changed ? next : prev;
+                });
+            }
+        };
+
+        void loadBatches();
         return () => {
             cancelled = true;
         };

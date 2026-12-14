@@ -1,6 +1,11 @@
+use std::collections::HashSet;
+
 use sv_core::{AppError, StorageUsage, VodAlternativeSource, XtreamCatalogItemType, XtreamContentType};
 use sv_db::{
-    categories::{get_all_categories, set_category_visibility as db_set_category_visibility},
+    categories::{
+        set_category_locks as db_set_category_locks,
+        set_category_visibility as db_set_category_visibility,
+    },
     CategoryRow, ContentPage, ContentPageQuery, GlobalSearchOptions, GlobalSearchResult,
     RecentlyAddedItem,
 };
@@ -17,16 +22,9 @@ pub async fn get_categories(
     include_hidden: Option<bool>,
 ) -> Result<Vec<CategoryRow>, AppError> {
     if include_hidden.unwrap_or(false) {
-        let locked = state.db.is_parental_lock_active();
         return state
             .db
-            .read(move |conn| {
-                let mut rows = get_all_categories(conn, &playlist_id, content_type)?;
-                if locked {
-                    rows.retain(|c| !c.locked);
-                }
-                Ok(rows)
-            })
+            .get_all_categories(playlist_id, content_type)
             .await;
     }
     state.db.get_categories(playlist_id, content_type).await
@@ -53,6 +51,38 @@ pub async fn set_category_locks(
     content_type: XtreamContentType,
     locked_xtream_ids: Vec<i64>,
 ) -> Result<(), AppError> {
+    if state.db.is_parental_lock_active() {
+        return state
+            .db
+            .write(format!("set-locks:{playlist_id}"), move |conn, _| {
+                let requested: HashSet<i64> = locked_xtream_ids.iter().copied().collect();
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT xtream_id FROM categories
+                         WHERE playlist_id = ?1 AND type = ?2 AND COALESCE(locked, 0) = 1",
+                    )
+                    .map_err(|e| AppError::database(e.to_string()))?;
+                let currently_locked = stmt
+                    .query_map(
+                        [playlist_id.as_str(), content_type.as_category_type()],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .map_err(|e| AppError::database(e.to_string()))?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| AppError::database(e.to_string()))?;
+                drop(stmt);
+
+                if currently_locked.iter().any(|id| !requested.contains(id)) {
+                    return Err(AppError::auth(
+                        "Parental lock must be unlocked before unlocking categories",
+                    ));
+                }
+
+                db_set_category_locks(conn, &playlist_id, content_type, &locked_xtream_ids)
+            })
+            .await;
+    }
+
     state
         .db
         .set_category_locks(playlist_id, content_type, locked_xtream_ids)

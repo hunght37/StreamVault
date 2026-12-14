@@ -9,7 +9,7 @@ use sv_core::{
 use sv_db::DbHandle;
 
 use crate::download_worker::MediaToolSettings;
-use crate::dvr_ffmpeg::{run_ffmpeg_capture, DvrFfmpegRequest};
+use crate::dvr_ffmpeg::{run_ffmpeg_capture_with_policy, DvrFfmpegRequest};
 use crate::dvr_n_m3u8dl::{run_live_capture, DvrNM3u8dlRequest};
 use crate::file_reservation::sanitize_filename_stem;
 use crate::locator::resolve_media_tool;
@@ -47,6 +47,43 @@ pub struct DvrStartManualRequest {
     pub source_item_key: Option<String>,
 }
 
+pub fn validate_dvr_stream_url(
+    stream_url: &str,
+    policy: &UrlSafetyPolicy,
+) -> Result<url::Url, AppError> {
+    let trimmed = stream_url.trim();
+    if trimmed.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) {
+        return Err(AppError::validation("Invalid stream URL"));
+    }
+    let parsed = url::Url::parse(trimmed)
+        .map_err(|_| AppError::validation("Invalid stream URL for DVR"))?;
+    match parsed.scheme() {
+        "http" | "https" => {
+            assert_remote_url_allowed(trimmed, policy)?;
+        }
+        "rtsp" | "rtsps" | "rtmp" | "rtmps" => {
+            let host = parsed
+                .host_str()
+                .filter(|h| !h.is_empty())
+                .ok_or_else(|| AppError::validation("DVR stream URL is missing host"))?;
+            let default_port = match parsed.scheme() {
+                "rtsp" => 554,
+                "rtsps" => 322,
+                "rtmp" => 1935,
+                "rtmps" => 443,
+                _ => 80,
+            };
+            let port = parsed.port().unwrap_or(default_port);
+            let probe = format!("http://{host}:{port}/");
+            assert_remote_url_allowed(&probe, policy)?;
+        }
+        _ => {
+            assert_remote_url_allowed(trimmed, policy)?;
+        }
+    }
+    Ok(parsed)
+}
+
 pub async fn execute_capture(
     stream_url: &str,
     headers: Option<BTreeMap<String, String>>,
@@ -56,9 +93,8 @@ pub async fn execute_capture(
     policy: UrlSafetyPolicy,
     cancel: &TransferCancelSignal,
 ) -> Result<PathBuf, AppError> {
-    let lower_path = url::Url::parse(stream_url.trim())
-        .map(|u| u.path().to_ascii_lowercase())
-        .unwrap_or_else(|_| stream_url.to_ascii_lowercase());
+    let parsed = validate_dvr_stream_url(stream_url, &policy)?;
+    let lower_path = parsed.path().to_ascii_lowercase();
     let is_hls_or_dash = lower_path.ends_with(".m3u8") || lower_path.ends_with(".mpd");
 
     if is_hls_or_dash {
@@ -67,7 +103,6 @@ pub async fn execute_capture(
             tools.n_m3u8dl_re_path.as_deref(),
             tools.resource_dir.as_deref(),
         ) {
-            assert_remote_url_allowed(stream_url, &policy)?;
             let ffmpeg = resolve_media_tool(
                 MediaToolKind::Ffmpeg,
                 tools.ffmpeg_path.as_deref(),
@@ -112,7 +147,7 @@ pub async fn execute_capture(
         drm,
         output_path: Some(output_path.to_path_buf()),
     };
-    run_ffmpeg_capture(&ffmpeg, &req, output_path, cancel, None, None).await?;
+    run_ffmpeg_capture_with_policy(&ffmpeg, &req, output_path, cancel, None, None, policy).await?;
     Ok(output_path.to_path_buf())
 }
 

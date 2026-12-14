@@ -223,31 +223,54 @@ export function SourceInfoModal({
                         <div className="rounded-[var(--app-radius-xl)] border border-[var(--app-line-subtle)] bg-[var(--app-content-bg)] p-3 text-[length:var(--app-text-xs)] flex flex-col gap-1">
                             <div>
                                 {t('HOME.PLAYLISTS.PORTAL_STATUS', {
-                                    status: xtreamInfo.user_info.status ?? 'unknown',
+                                    status:
+                                        xtreamInfo.user_info.status ??
+                                        t('HOME.PLAYLISTS.PORTAL_STATUS_UNAVAILABLE'),
                                 })}
                             </div>
                             {xtreamInfo.user_info.active_cons !== undefined ? (
                                 <div>
-                                    Connections: {String(xtreamInfo.user_info.active_cons)} /{' '}
-                                    {String(xtreamInfo.user_info.max_connections ?? '∞')}
+                                    {t('HOME.PLAYLISTS.INFO_DIALOG.CONNECTIONS', {
+                                        active: String(xtreamInfo.user_info.active_cons),
+                                        max: String(
+                                            xtreamInfo.user_info.max_connections ?? '∞'
+                                        ),
+                                    })}
                                 </div>
                             ) : null}
                             {xtreamInfo.server_info?.timezone ? (
-                                <div>Timezone: {xtreamInfo.server_info.timezone}</div>
+                                <div>
+                                    {t('HOME.PLAYLISTS.INFO_DIALOG.TIMEZONE', {
+                                        timezone: xtreamInfo.server_info.timezone,
+                                    })}
+                                </div>
                             ) : null}
                         </div>
                     ) : null}
 
                     {stalkerInfo ? (
                         <div className="rounded-[var(--app-radius-xl)] border border-[var(--app-line-subtle)] bg-[var(--app-content-bg)] p-3 text-[length:var(--app-text-xs)] flex flex-col gap-1">
-                            {stalkerInfo.login ? <div>Login: {stalkerInfo.login}</div> : null}
+                            {stalkerInfo.login ? (
+                                <div>
+                                    {t('HOME.PLAYLISTS.INFO_DIALOG.LOGIN', {
+                                        login: stalkerInfo.login,
+                                    })}
+                                </div>
+                            ) : null}
                             {stalkerInfo.tariffPlanName ? (
-                                <div>Plan: {stalkerInfo.tariffPlanName}</div>
+                                <div>
+                                    {t('HOME.PLAYLISTS.INFO_DIALOG.PLAN', {
+                                        plan: stalkerInfo.tariffPlanName,
+                                    })}
+                                </div>
                             ) : null}
                             {typeof stalkerInfo.expireDate === 'number' ? (
                                 <div>
-                                    Expires:{' '}
-                                    {new Date(stalkerInfo.expireDate * 1000).toLocaleDateString()}
+                                    {t('HOME.PLAYLISTS.INFO_DIALOG.EXPIRES', {
+                                        date: new Date(
+                                            stalkerInfo.expireDate * 1000
+                                        ).toLocaleDateString(),
+                                    })}
                                 </div>
                             ) : null}
                         </div>

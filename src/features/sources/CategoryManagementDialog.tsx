@@ -180,11 +180,13 @@ export function CategoryManagementDialog({
                                         onClick={() => void toggleHidden(cat)}
                                         aria-label={
                                             cat.hidden
-                                                ? `Show ${cat.name}`
-                                                : `Hide ${cat.name}`
+                                                ? t('CHANNELS.SHOW_GROUP', { name: cat.name })
+                                                : t('CHANNELS.HIDE_GROUP', { name: cat.name })
                                         }
                                     >
-                                        {cat.hidden ? 'Hidden' : 'Visible'}
+                                        {cat.hidden
+                                            ? t('CHANNELS.HIDDEN')
+                                            : t('CHANNELS.VISIBLE')}
                                     </Button>
                                     <Button
                                         variant={cat.locked ? 'danger' : 'ghost'}
@@ -205,8 +207,8 @@ export function CategoryManagementDialog({
                                         }
                                     >
                                         {cat.locked
-                                            ? t('PARENTAL_LOCK.LOCK_CATEGORY')
-                                            : t('PARENTAL_LOCK.UNLOCK_CATEGORY')}
+                                            ? t('PARENTAL_LOCK.UNLOCK_CATEGORY')
+                                            : t('PARENTAL_LOCK.LOCK_CATEGORY')}
                                     </Button>
                                 </div>
                             </div>

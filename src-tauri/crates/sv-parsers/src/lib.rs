@@ -30,7 +30,7 @@ pub use m3u_vod::{
 pub use xmltv::{parse_xmltv_stream, parse_xmltv_stream_with_options, XmltvBatch, XmltvParseStats};
 pub use xmltv_decode::{
     XmltvCompression, XmltvParseOptions, DEFAULT_XMLTV_CHANNEL_BATCH_SIZE,
-    DEFAULT_XMLTV_PROGRAM_BATCH_SIZE,
+    DEFAULT_XMLTV_MAX_DECOMPRESSED_BYTES, DEFAULT_XMLTV_PROGRAM_BATCH_SIZE,
 };
 pub use xmltv_time::{
     parse_xmltv_date, parse_xmltv_epoch, parse_xmltv_epoch_f64, parse_xmltv_epoch_millis,

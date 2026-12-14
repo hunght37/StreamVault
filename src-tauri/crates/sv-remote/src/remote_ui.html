@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>StreamVault Remote</title>
+    <style>
+        :root {
+            --bg: #0d1117;
+            --surface: #151b23;
+            --surface-2: #1c2430;
+            --border: #2a3444;
+            --text: #eef2f7;
+            --muted: #8b98a9;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --danger: #ef4444;
+            --ok: #22c55e;
+        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            justify-content: center;
+            padding: 16px;
+        }
+        .shell {
+            width: 100%;
+            max-width: 390px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 14px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+        }
+        .brand {
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+        }
+        .badge {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            padding: 4px 8px;
+            border-radius: 999px;
+            background: var(--surface-2);
+            color: var(--muted);
+            border: 1px solid var(--border);
+        }
+        .badge.live { color: var(--ok); border-color: rgba(34, 197, 94, 0.4); }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px;
+        }
+        .now-label {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--muted);
+            margin-bottom: 6px;
+        }
+        .channel-row {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            font-size: 18px;
+            font-weight: 600;
+        }
+        .channel-num { color: var(--accent); font-variant-numeric: tabular-nums; }
+        .epg-title {
+            margin-top: 6px;
+            font-size: 13px;
+            color: var(--text);
+        }
+        .epg-time {
+            margin-top: 2px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+        .error-banner {
+            display: none;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(239, 68, 68, 0.14);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            color: #fecaca;
+            font-size: 13px;
+        }
+        .error-banner.visible { display: block; }
+        .controls-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        button {
+            appearance: none;
+            border: 1px solid var(--border);
+            background: var(--surface-2);
+            color: var(--text);
+            border-radius: 10px;
+            padding: 14px 12px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.12s ease, border-color 0.12s ease;
+        }
+        button:active:not(:disabled) { transform: scale(0.98); }
+        button:hover:not(:disabled) { border-color: var(--accent); }
+        button:disabled { opacity: 0.45; cursor: not-allowed; }
+        button.primary {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #ffffff;
+        }
+        button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+        .vol-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .vol-meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 8px;
+        }
+        .num-display {
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-align: center;
+            min-height: 44px;
+            line-height: 44px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            margin-bottom: 10px;
+            font-variant-numeric: tabular-nums;
+        }
+        .keypad {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+        }
+        .keypad button { padding: 13px 0; font-size: 17px; }
+    </style>
+</head>
+<body>
+    <main class="shell">
+        <header class="header">
+            <span class="brand">StreamVault Remote</span>
+            <span id="statusBadge" class="badge">Standby</span>
+        </header>
+
+        <div id="errorBanner" class="error-banner"></div>
+
+        <section class="card" aria-live="polite">
+            <div class="now-label" id="portalLabel">Waiting for live playback</div>
+            <div class="channel-row">
+                <span id="channelNumber" class="channel-num"></span>
+                <span id="channelName">No active live channel</span>
+            </div>
+            <div id="epgTitle" class="epg-title"></div>
+            <div id="epgTime" class="epg-time"></div>
+        </section>
+
+        <section class="card">
+            <div class="controls-grid">
+                <button type="button" id="btnChUp">Channel +</button>
+                <button type="button" id="btnChDown">Channel -</button>
+            </div>
+            <div class="vol-row">
+                <button type="button" id="btnVolDown">Vol -</button>
+                <button type="button" id="btnMute">Mute</button>
+                <button type="button" id="btnVolUp">Vol +</button>
+            </div>
+            <div class="vol-meta">
+                <span>Audio</span>
+                <span id="volStatus">Unavailable</span>
+            </div>
+        </section>
+
+        <section class="card">
+            <div id="numDisplay" class="num-display">---</div>
+            <div class="keypad">
+                <button type="button" data-digit="1">1</button>
+                <button type="button" data-digit="2">2</button>
+                <button type="button" data-digit="3">3</button>
+                <button type="button" data-digit="4">4</button>
+                <button type="button" data-digit="5">5</button>
+                <button type="button" data-digit="6">6</button>
+                <button type="button" data-digit="7">7</button>
+                <button type="button" data-digit="8">8</button>
+                <button type="button" data-digit="9">9</button>
+                <button type="button" id="btnClear">Clear</button>
+                <button type="button" data-digit="0">0</button>
+                <button type="button" id="btnEnter" class="primary">Go</button>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        (function () {
+            const API_BASE = '/api/remote-control';
+            const REQUEST_TIMEOUT_MS = 8000;
+            let numericInput = '';
+            let busy = false;
+            let statusSeq = 0;
+
+            const el = {
+                badge: document.getElementById('statusBadge'),
+                error: document.getElementById('errorBanner'),
+                portal: document.getElementById('portalLabel'),
+                chNum: document.getElementById('channelNumber'),
+                chName: document.getElementById('channelName'),
+                epgTitle: document.getElementById('epgTitle'),
+                epgTime: document.getElementById('epgTime'),
+                volStatus: document.getElementById('volStatus'),
+                numDisplay: document.getElementById('numDisplay'),
+                btnChUp: document.getElementById('btnChUp'),
+                btnChDown: document.getElementById('btnChDown'),
+                btnVolDown: document.getElementById('btnVolDown'),
+                btnMute: document.getElementById('btnMute'),
+                btnVolUp: document.getElementById('btnVolUp'),
+                btnClear: document.getElementById('btnClear'),
+                btnEnter: document.getElementById('btnEnter')
+            };
+
+            function showError(msg) {
+                if (!msg) {
+                    el.error.textContent = '';
+                    el.error.classList.remove('visible');
+                    return;
+                }
+                el.error.textContent = msg;
+                el.error.classList.add('visible');
+            }
+
+            function renderNumeric() {
+                el.numDisplay.textContent = numericInput || '---';
+            }
+
+            function renderStatus(s) {
+                const isLive = Boolean(s && s.isLiveView);
+                el.badge.textContent = isLive ? 'Live' : 'Standby';
+                el.badge.classList.toggle('live', isLive);
+                const portal = (s && s.portal && s.portal !== 'unknown') ? s.portal.toUpperCase() : 'NO SOURCE';
+                el.portal.textContent = isLive ? portal + ' • Live TV' : 'Waiting for live playback';
+                el.chNum.textContent = (isLive && s.channelNumber != null) ? '#' + s.channelNumber : '';
+                el.chName.textContent = (isLive && s.channelName) ? s.channelName : 'No active live channel';
+                el.epgTitle.textContent = (isLive && s.epgTitle) ? s.epgTitle : '';
+                const timeRange = (isLive && s.epgTimeRange)
+                    ? s.epgTimeRange
+                    : ((isLive && s.epgStart && s.epgEnd) ? s.epgStart + ' - ' + s.epgEnd : '');
+                el.epgTime.textContent = timeRange;
+
+                const canVol = Boolean(isLive && s.supportsVolume);
+                el.btnVolDown.disabled = busy || !canVol;
+                el.btnVolUp.disabled = busy || !canVol;
+                el.btnMute.disabled = busy || !canVol;
+                if (!canVol) {
+                    el.volStatus.textContent = 'Unavailable';
+                } else if (s.muted) {
+                    el.volStatus.textContent = 'Muted';
+                } else if (typeof s.volume === 'number') {
+                    const pct = s.volume <= 1 ? Math.round(s.volume * 100) : Math.round(s.volume);
+                    el.volStatus.textContent = pct + '%';
+                } else {
+                    el.volStatus.textContent = 'Ready';
+                }
+            }
+
+            async function fetchWithTimeout(url, options) {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+                try {
+                    const res = await fetch(url, Object.assign({}, options, { signal: ctrl.signal }));
+                    if (!res.ok) {
+                        throw new Error('HTTP ' + res.status);
+                    }
+                    return await res.json();
+                } finally {
+                    clearTimeout(timer);
+                }
+            }
+
+            async function refreshStatus(silent) {
+                const seq = ++statusSeq;
+                try {
+                    const data = await fetchWithTimeout(API_BASE + '/status', { method: 'GET' });
+                    if (seq === statusSeq) {
+                        renderStatus(data);
+                        if (!silent) showError('');
+                    }
+                } catch (err) {
+                    if (seq === statusSeq && !silent) {
+                        showError('Unable to reach StreamVault desktop player.');
+                    }
+                }
+            }
+
+            async function sendCommand(path, body) {
+                if (busy) return;
+                busy = true;
+                ++statusSeq;
+                showError('');
+                try {
+                    await fetchWithTimeout(API_BASE + '/' + path, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body || {})
+                    });
+                    await refreshStatus(true);
+                } catch (err) {
+                    showError('Command failed. Ensure StreamVault Live TV is active.');
+                } finally {
+                    busy = false;
+                }
+            }
+
+            el.btnChUp.addEventListener('click', () => sendCommand('channel/up'));
+            el.btnChDown.addEventListener('click', () => sendCommand('channel/down'));
+            el.btnVolUp.addEventListener('click', () => sendCommand('volume/up'));
+            el.btnVolDown.addEventListener('click', () => sendCommand('volume/down'));
+            el.btnMute.addEventListener('click', () => sendCommand('volume/toggle-mute'));
+
+            document.querySelectorAll('[data-digit]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    if (numericInput.length >= 4) return;
+                    numericInput += btn.getAttribute('data-digit');
+                    renderNumeric();
+                });
+            });
+
+            el.btnClear.addEventListener('click', () => {
+                numericInput = '';
+                renderNumeric();
+            });
+
+            el.btnEnter.addEventListener('click', async () => {
+                const num = Number(numericInput);
+                if (!Number.isFinite(num) || num < 1) return;
+                await sendCommand('channel/select-number', { number: Math.floor(num) });
+                numericInput = '';
+                renderNumeric();
+            });
+
+            renderNumeric();
+            void refreshStatus(false);
+            setInterval(() => {
+                if (!busy) void refreshStatus(true);
+            }, 2000);
+        })();
+    </script>
+</body>
+</html>

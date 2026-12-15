@@ -48,5 +48,16 @@
                 "role": "Viewer"
             }
         ]
+    },
+    "plugins": {
+        "updater": {
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE1MjA4NzBGQkI0MTdFRkEKUldUNmZrRzdENGNncFl4cmdCZ0R0Um1QVGVYY2hZYUMvUDhxam1UNTVHNWczcnVaaWMxUHM3eU8K",
+            "endpoints": [
+                "https://github.com/hunght37/StreamVault/releases/latest/download/latest.json"
+            ],
+            "windows": {
+                "installMode": "passive"
+            }
+        }
     }
 }

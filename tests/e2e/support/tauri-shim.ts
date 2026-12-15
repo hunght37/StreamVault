@@ -1657,6 +1657,16 @@ export async function installTauriShim(
                 case 'remote_stop_server':
                     return null;
 
+                // App metadata & updater
+                case 'plugin:app|version':
+                    return '0.1.1';
+                case 'plugin:updater|check':
+                    return null;
+                case 'plugin:process|restart':
+                    return null;
+                case 'prepare_for_update_restart':
+                    return null;
+
                 default:
                     throw new Error(`Unhandled Tauri IPC command in E2E shim: ${cmd}`);
             }

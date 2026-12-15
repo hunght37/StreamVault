@@ -15,7 +15,7 @@ export function setTauriInvokeDriver(driver: TauriInvokeDriver | null): void {
     customInvokeDriver = driver;
 }
 
-function hasTauriInternals(): boolean {
+export function hasTauriInternals(): boolean {
     return (
         typeof window !== 'undefined' &&
         typeof (window as unknown as { __TAURI_INTERNALS__?: { invoke?: unknown } })

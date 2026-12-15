@@ -16,6 +16,7 @@ import { LeftRail } from './LeftRail';
 import { ParentalLockModal } from './ParentalLockModal';
 import { TitleBarControls } from './TitleBarControls';
 import { TopHeader } from './TopHeader';
+import { UpdateAvailableDialog } from './UpdateAvailableDialog';
 
 export interface WorkspaceShellProps {
     children: ReactNode;
@@ -96,6 +97,7 @@ export function WorkspaceShell({ children }: WorkspaceShellProps) {
             <CommandPalette />
             <KeyboardShortcutsDialog />
             <ParentalLockModal />
+            <UpdateAvailableDialog />
         </div>
     );
 }

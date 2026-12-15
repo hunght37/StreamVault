@@ -1,0 +1,62 @@
+name: Bug Report
+description: Report a reproducible StreamVault defect on Windows 10/11 x64
+title: "[Bug]: "
+labels: ["type: bug"]
+body:
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Severity / Priority
+      options:
+        - "P0 - Broken core workflow / crash / data loss"
+        - "P1 - Functional bug or wrong UI behavior"
+        - "P2 - Minor visual or edge-case issue"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Subsystem Area
+      options:
+        - player (NativeHwnd / WglOffscreen / ShakaWeb)
+        - dvr (Live DVR & Scheduler)
+        - downloads (Queue / Offline Library)
+        - epg (XMLTV / Timeline / Mapping)
+        - portals (M3U / Xtream / Stalker / TMDB)
+        - collections (Favorites / Recent / Search)
+        - backup (Export / Import / Reset)
+        - remote (LAN Remote / Shaka Proxy)
+        - ui (Shell / Settings / Themes / i18n)
+        - build (Installer / Updater / CI)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: StreamVault Version
+      description: Version shown in Settings -> About (e.g. 0.1.1)
+      placeholder: "0.1.1"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: Clear summary of what happened and what you expected (never include real portal URLs or credentials).
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open...
+        2. Click...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs, file paths, or screenshots (redacted)
+      description: Strip credentials/tokens before pasting logs.

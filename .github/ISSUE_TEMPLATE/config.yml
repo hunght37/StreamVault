@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Product Roadmap
+    url: https://github.com/hunght37/StreamVault/blob/main/ROADMAP.md
+    about: Inspect planned milestones (v0.2.0 - v0.5.0) and tracked bugs before opening an issue.

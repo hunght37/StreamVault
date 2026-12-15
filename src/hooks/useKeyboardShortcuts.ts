@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { toggleFullscreenAppWindow } from '../features/shell/windowControls';
-import { useNavigationStore } from '../state';
+import { setAppWindowFullscreen } from '../features/shell/windowControls';
+import { useNavigationStore, useParentalStore, usePlayerStore } from '../state';
 
 const handledBackKeyEvents = new WeakSet<KeyboardEvent>();
 
@@ -55,10 +55,38 @@ export function useKeyboardShortcuts(
 
             if (event.key === 'F11') {
                 event.preventDefault();
-                void toggleFullscreenAppWindow().then((next) => {
-                    onFullscreenChanged?.(next);
-                });
+                const player = usePlayerStore.getState();
+                const next = !player.isFullscreen;
+                player.setFullscreen(next);
+                onFullscreenChanged?.(next);
+                void setAppWindowFullscreen(next);
                 return;
+            }
+
+            if (
+                event.key === 'Escape' &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.altKey &&
+                !event.defaultPrevented &&
+                !isEditableTarget(event.target)
+            ) {
+                const nav = useNavigationStore.getState();
+                const parental = useParentalStore.getState();
+                const player = usePlayerStore.getState();
+                const hasDialogOrMenu =
+                    nav.commandPaletteOpen ||
+                    nav.shortcutsDialogOpen ||
+                    parental.pinDialogOpen ||
+                    (typeof document !== 'undefined' &&
+                        Boolean(document.querySelector('[role="dialog"], [role="menu"]')));
+                if (!hasDialogOrMenu && player.playerOpen && player.isFullscreen) {
+                    event.preventDefault();
+                    player.setFullscreen(false);
+                    onFullscreenChanged?.(false);
+                    void setAppWindowFullscreen(false);
+                    return;
+                }
             }
 
             if (

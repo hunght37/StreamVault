@@ -41,7 +41,17 @@ export async function toggleMaximizeAppWindow(): Promise<boolean> {
         await win.toggleMaximize();
         return await win.isMaximized();
     } catch {
-        return false;
+        try {
+            const wasMax = await win.isMaximized();
+            if (wasMax) {
+                await win.unmaximize();
+            } else {
+                await win.maximize();
+            }
+            return await win.isMaximized();
+        } catch {
+            return false;
+        }
     }
 }
 
@@ -69,6 +79,23 @@ export async function isAppWindowFullscreen(): Promise<boolean> {
     }
 }
 
+export async function setAppWindowFullscreen(next: boolean): Promise<boolean> {
+    const win = getSafeCurrentWindow();
+    if (!win) {
+        return false;
+    }
+    try {
+        await win.setFullscreen(next);
+    } catch {
+        return false;
+    }
+    try {
+        return await win.isFullscreen();
+    } catch {
+        return next;
+    }
+}
+
 export async function toggleFullscreenAppWindow(): Promise<boolean> {
     const win = getSafeCurrentWindow();
     if (!win) {
@@ -76,9 +103,7 @@ export async function toggleFullscreenAppWindow(): Promise<boolean> {
     }
     try {
         const current = await win.isFullscreen();
-        const next = !current;
-        await win.setFullscreen(next);
-        return next;
+        return await setAppWindowFullscreen(!current);
     } catch {
         return false;
     }

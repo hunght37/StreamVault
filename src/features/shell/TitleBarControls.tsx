@@ -1,5 +1,5 @@
-import { Maximize2, Minimize2, Minus, Square, Tv, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Copy, Maximize2, Minimize2, Minus, Square, Tv, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     closeAppWindow,
@@ -7,23 +7,27 @@ import {
     isAppWindowFullscreen,
     isAppWindowMaximized,
     minimizeAppWindow,
-    toggleFullscreenAppWindow,
+    setAppWindowFullscreen,
     toggleMaximizeAppWindow,
 } from './windowControls';
 
 export interface TitleBarControlsProps {
     isFullscreen?: boolean;
+    hidden?: boolean;
     onFullscreenChange?: (fullscreen: boolean) => void;
 }
 
 export function TitleBarControls({
     isFullscreen: controlledFullscreen,
+    hidden = false,
     onFullscreenChange,
 }: TitleBarControlsProps) {
     const { t } = useTranslation();
     const [maximized, setMaximized] = useState(false);
     const [internalFullscreen, setInternalFullscreen] = useState(false);
     const fullscreen = controlledFullscreen ?? internalFullscreen;
+    const onFullscreenChangeRef = useRef(onFullscreenChange);
+    onFullscreenChangeRef.current = onFullscreenChange;
 
     useEffect(() => {
         let active = true;
@@ -39,10 +43,11 @@ export function TitleBarControls({
         void isAppWindowFullscreen().then((val) => {
             if (active) {
                 setInternalFullscreen(val);
+                onFullscreenChangeRef.current?.(val);
             }
         });
 
-        let unlisten: (() => void) | undefined;
+        let unlisten: (() => Promise<void> | void) | undefined;
         try {
             void win
                 .onResized(async () => {
@@ -53,7 +58,7 @@ export function TitleBarControls({
                     if (active) {
                         setMaximized(isMax);
                         setInternalFullscreen(isFs);
-                        onFullscreenChange?.(isFs);
+                        onFullscreenChangeRef.current?.(isFs);
                     }
                 })
                 .then((fn) => {
@@ -66,14 +71,17 @@ export function TitleBarControls({
 
         return () => {
             active = false;
-            unlisten?.();
+            if (unlisten) {
+                void Promise.resolve(unlisten()).catch(() => {});
+            }
         };
-    }, [onFullscreenChange]);
+    }, []);
 
     const handleToggleFullscreen = async () => {
-        const next = await toggleFullscreenAppWindow();
+        const next = !fullscreen;
         setInternalFullscreen(next);
         onFullscreenChange?.(next);
+        await setAppWindowFullscreen(next);
     };
 
     const handleToggleMaximize = async () => {
@@ -84,8 +92,10 @@ export function TitleBarControls({
     return (
         <header
             data-tauri-drag-region=""
-            onDoubleClick={() => void handleToggleMaximize()}
-            className="sv-drag-region h-9 shrink-0 flex items-center justify-between px-3 bg-[var(--app-header-bg)] border-b border-[var(--app-separator)] select-none"
+            className={[
+                'sv-drag-region h-9 shrink-0 items-center justify-between px-3 bg-[var(--app-header-bg)] border-b border-[var(--app-separator)] select-none',
+                hidden ? 'hidden' : 'flex',
+            ].join(' ')}
             style={{ zIndex: 'var(--app-z-window-controls)' }}
         >
             <div
@@ -100,9 +110,13 @@ export function TitleBarControls({
                 </span>
             </div>
 
-            <div className="sv-no-drag flex items-center gap-0.5 shrink-0">
+            <div
+                data-tauri-drag-region="false"
+                className="sv-no-drag flex items-center gap-0.5 shrink-0"
+            >
                 <button
                     type="button"
+                    data-tauri-drag-region="false"
                     aria-label={
                         fullscreen
                             ? t('EMBEDDED_MPV.PLAYER.EXIT_FULLSCREEN')
@@ -120,6 +134,7 @@ export function TitleBarControls({
                 </button>
                 <button
                     type="button"
+                    data-tauri-drag-region="false"
                     aria-label={t('WORKSPACE.SHELL.WINDOW_MINIMIZE')}
                     onClick={() => void minimizeAppWindow()}
                     className="sv-no-drag w-9 h-7 rounded-[var(--app-radius-sm)] inline-flex items-center justify-center text-[var(--app-muted-color)] hover:bg-[var(--app-hover-overlay)] hover:text-[var(--app-heading-color)] transition-colors cursor-pointer"
@@ -128,6 +143,7 @@ export function TitleBarControls({
                 </button>
                 <button
                     type="button"
+                    data-tauri-drag-region="false"
                     aria-label={
                         maximized
                             ? t('WORKSPACE.SHELL.WINDOW_RESTORE')
@@ -136,10 +152,15 @@ export function TitleBarControls({
                     onClick={() => void handleToggleMaximize()}
                     className="sv-no-drag w-9 h-7 rounded-[var(--app-radius-sm)] inline-flex items-center justify-center text-[var(--app-muted-color)] hover:bg-[var(--app-hover-overlay)] hover:text-[var(--app-heading-color)] transition-colors cursor-pointer"
                 >
-                    <Square className="w-3 h-3" />
+                    {maximized ? (
+                        <Copy className="w-3 h-3" />
+                    ) : (
+                        <Square className="w-3 h-3" />
+                    )}
                 </button>
                 <button
                     type="button"
+                    data-tauri-drag-region="false"
                     aria-label={t('WORKSPACE.SHELL.WINDOW_CLOSE')}
                     onClick={() => void closeAppWindow()}
                     className="sv-no-drag w-9 h-7 rounded-[var(--app-radius-sm)] inline-flex items-center justify-center text-[var(--app-muted-color)] hover:bg-[var(--app-danger-surface)] hover:text-[var(--app-danger-text)] transition-colors cursor-pointer"

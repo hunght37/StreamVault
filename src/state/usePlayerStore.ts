@@ -25,8 +25,10 @@ interface PlayerState {
     playbackTarget: PlaybackTarget | null;
     nextTarget: PlaybackTarget | null;
     playerOpen: boolean;
+    isFullscreen: boolean;
     requestPlayback: (target: PlaybackTarget, nextTarget?: PlaybackTarget | null) => void;
     setNextTarget: (nextTarget: PlaybackTarget | null) => void;
+    setFullscreen: (fullscreen: boolean) => void;
     closePlayback: () => void;
     setActiveSession: (
         engine: ActiveVideoEngine,
@@ -52,6 +54,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     playbackTarget: null,
     nextTarget: null,
     playerOpen: false,
+    isFullscreen: false,
 
     requestPlayback: (target: PlaybackTarget, nextTarget: PlaybackTarget | null = null) => {
         set({ playbackTarget: target, nextTarget, playerOpen: true });
@@ -61,8 +64,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         set({ nextTarget });
     },
 
+    setFullscreen: (isFullscreen: boolean) => {
+        set({ isFullscreen });
+    },
+
     closePlayback: () => {
-        set({ playbackTarget: null, nextTarget: null, playerOpen: false });
+        set({
+            playbackTarget: null,
+            nextTarget: null,
+            playerOpen: false,
+            isFullscreen: false,
+        });
     },
 
     setActiveSession: (engine, sessionId, snapshot = null) => {

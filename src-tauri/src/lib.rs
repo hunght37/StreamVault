@@ -295,4 +295,18 @@ mod tests {
         let no_match = vec!["--flag".to_string(), "notes.txt".to_string()];
         assert_eq!(find_m3u_cli_arg(no_match), None);
     }
+
+    #[test]
+    fn default_capability_includes_window_maximize_and_fullscreen_queries() {
+        let raw = include_str!("../capabilities/default.json");
+        let parsed: serde_json::Value =
+            serde_json::from_str(raw).expect("valid capabilities json");
+        let perms = parsed["permissions"]
+            .as_array()
+            .expect("permissions array");
+        let has = |perm: &str| perms.iter().any(|v| v.as_str() == Some(perm));
+        assert!(has("core:window:allow-toggle-maximize"));
+        assert!(has("core:window:allow-is-maximized"));
+        assert!(has("core:window:allow-is-fullscreen"));
+    }
 }

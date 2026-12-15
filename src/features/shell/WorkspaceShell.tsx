@@ -1,5 +1,5 @@
 import { ExternalLink, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, ToastHost } from '../../components/ui';
 import {
@@ -23,7 +23,9 @@ export interface WorkspaceShellProps {
 
 export function WorkspaceShell({ children }: WorkspaceShellProps) {
     const { t } = useTranslation();
-    const [isFullscreen, setIsFullscreen] = useState(false);
+    const isFullscreen = usePlayerStore((s) => s.isFullscreen);
+    const playerOpen = usePlayerStore((s) => s.playerOpen);
+    const setFullscreen = usePlayerStore((s) => s.setFullscreen);
 
     const externalSession = usePlayerStore((s) => s.externalSession);
     const setExternalSession = usePlayerStore((s) => s.setExternalSession);
@@ -32,7 +34,7 @@ export function WorkspaceShell({ children }: WorkspaceShellProps) {
     );
 
     useKeyboardShortcuts({
-        onFullscreenChanged: setIsFullscreen,
+        onFullscreenChanged: setFullscreen,
     });
     useWindowBackGestures();
     useParentalRelock();
@@ -41,7 +43,8 @@ export function WorkspaceShell({ children }: WorkspaceShellProps) {
         <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--app-shell-bg)] text-[var(--app-on-surface)]">
             <TitleBarControls
                 isFullscreen={isFullscreen}
-                onFullscreenChange={setIsFullscreen}
+                hidden={isFullscreen && playerOpen}
+                onFullscreenChange={setFullscreen}
             />
 
             <div className="flex-1 min-h-0 flex overflow-hidden">

@@ -17,4 +17,5 @@ Windows packaging targets `x86_64-pc-windows-msvc` via `pnpm tauri build` config
 ## Release & Change Hygiene
 
 - Record every code edit, fix, doc/rule update, or feature as a short Markdown file under `.changes/` following `.changes/README.md` (`type: internal` when not user-visible).
-- Before completing a task or cutting a release build, confirm `pnpm run agents:validate`, `pnpm run skills:validate`, `pnpm run changes:validate`, `pnpm run typecheck`, `pnpm test`, `cargo test --workspace --manifest-path src-tauri/Cargo.toml`, and `pnpm tauri build` all succeed cleanly.
+- Release bumps, signed CI builds (`src-tauri/tauri.ci.conf.json`), `latest.json` updater manifests, and rolling Release PR notes are automated via `tools/release/release-plan.mjs` and `tools/release/generate-latest-json.mjs`.
+- Before completing a task or cutting a release build, confirm `pnpm run agents:validate`, `pnpm run skills:validate`, `pnpm run changes:validate`, `pnpm run release:test`, `pnpm run typecheck`, `pnpm test`, `cargo test --workspace --manifest-path src-tauri/Cargo.toml`, and `pnpm tauri build` all succeed cleanly.

@@ -1,0 +1,71 @@
+name: CI Verification
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Validate & Test (Windows x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.28.0'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run governance, change record, i18n, and release script checks
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pnpm run agents:validate; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run skills:validate; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run skills:test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run changes:validate; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run changes:test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run commit:test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $branchName = $env:GITHUB_HEAD_REF; if (-not $branchName) { $branchName = $env:GITHUB_REF_NAME }
+          node tools/git/validate-commit-msg.mjs --branch $branchName --last 10; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run release:test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run i18n:validate; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Typecheck and run Vitest unit tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pnpm run typecheck; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Setup pinned libmpv and CA bundle
+        run: '& .\tools\mpv\setup-mpv-dev.ps1'
+
+      - name: Run Rust workspace tests and verify staged runtime
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test --workspace --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run mpv:verify
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

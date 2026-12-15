@@ -1,9 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n } from '../../i18n';
-import { setTauriInvokeDriver } from '../../ipc/tauriBridge';
-import { DEFAULT_SETTINGS, useNavigationStore, useSettingsStore } from '../../state';
+import { setTauriInvokeDriver, setUpdaterDriver } from '../../ipc/tauriBridge';
+import {
+    DEFAULT_SETTINGS,
+    useNavigationStore,
+    useSettingsStore,
+    useUpdaterStore,
+} from '../../state';
 import type { Settings } from '../../types';
+import { WorkspaceShell } from '../shell/WorkspaceShell';
 import { SettingsPage } from './SettingsPage';
 
 describe('SettingsPage', () => {
@@ -11,6 +17,13 @@ describe('SettingsPage', () => {
         initI18n('en');
         useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, loaded: true });
         useNavigationStore.setState({ current: { route: 'settings' }, history: [] });
+        useUpdaterStore.getState().resetUpdaterState();
+        setUpdaterDriver(null);
+    });
+
+    afterEach(() => {
+        setUpdaterDriver(null);
+        useUpdaterStore.getState().resetUpdaterState();
     });
 
     it('renders all 10 sections and navigates between them when clean', async () => {
@@ -199,5 +212,106 @@ describe('SettingsPage', () => {
                 })
             );
         });
+    });
+
+    it('checks for updates dynamically, surfaces header badge + dialog, and prepares shutdown before install', async () => {
+        const events: string[] = [];
+        const downloadMock = vi.fn(async (onEvent) => {
+            events.push('download');
+            onEvent?.({ event: 'Started', data: { contentLength: 100 } });
+            onEvent?.({ event: 'Progress', data: { chunkLength: 100 } });
+            onEvent?.({ event: 'Finished' });
+        });
+        const installMock = vi.fn(async () => {
+            events.push('install');
+        });
+        const relaunchMock = vi.fn(async () => {
+            events.push('relaunch');
+        });
+
+        setUpdaterDriver({
+            getVersion: async () => '0.1.1',
+            check: async () => ({
+                info: {
+                    version: '0.1.2',
+                    currentVersion: '0.1.1',
+                    body: 'Adds automated release pipeline and updater.',
+                },
+                download: downloadMock,
+                install: installMock,
+            }),
+            relaunch: relaunchMock,
+        });
+
+        const invokeMock = vi.fn(async (cmd: string) => {
+            if (cmd === 'get_settings') {
+                return DEFAULT_SETTINGS;
+            }
+            if (cmd === 'prepare_for_update_restart') {
+                events.push('prepare_restart');
+                return undefined;
+            }
+            return undefined;
+        });
+        setTauriInvokeDriver({ invoke: invokeMock as never });
+        (
+            window as unknown as {
+                __TAURI_INTERNALS__?: { invoke?: unknown };
+            }
+        ).__TAURI_INTERNALS__ = { invoke: invokeMock };
+
+        try {
+            render(
+                <WorkspaceShell>
+                    <SettingsPage />
+                </WorkspaceShell>
+            );
+
+            fireEvent.click(screen.getByRole('button', { name: 'About' }));
+            expect(
+                await screen.findByText(/Version: 0\.1\.1 · com\.streamvault\.app/i)
+            ).toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Check for updates' })
+            );
+
+            expect(
+                await screen.findByText('New version v0.1.2 is available')
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: 'New version v0.1.2' })
+            ).toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Update to v0.1.2' })
+            );
+            const dialog = await screen.findByRole('dialog');
+            expect(
+                within(dialog).getByText(
+                    'Adds automated release pipeline and updater.'
+                )
+            ).toBeInTheDocument();
+
+            fireEvent.click(
+                within(dialog).getByRole('button', { name: 'Download & Install' })
+            );
+
+            await waitFor(() => {
+                expect(relaunchMock).toHaveBeenCalled();
+            });
+            expect(events).toEqual([
+                'download',
+                'prepare_restart',
+                'install',
+                'relaunch',
+            ]);
+        } finally {
+            delete (
+                window as unknown as {
+                    __TAURI_INTERNALS__?: unknown;
+                }
+            ).__TAURI_INTERNALS__;
+        }
     });
 });

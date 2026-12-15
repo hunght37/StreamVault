@@ -31,6 +31,8 @@
         "@tanstack/react-virtual": "^3.13.6",
         "@tauri-apps/api": "^2.4.0",
         "@tauri-apps/plugin-dialog": "^2.2.0",
+        "@tauri-apps/plugin-process": "^2.4.0",
+        "@tauri-apps/plugin-updater": "^2.14.1",
         "i18next": "^25.0.0",
         "lucide-react": "^0.511.0",
         "react": "^19.1.0",

@@ -188,3 +188,11 @@ pub async fn reset_app_data(state: State<'_, AppState>) -> Result<(), AppError> 
     state.set_parental_unlocked(true);
     Ok(())
 }
+
+/// Flushes SQLite WAL, stops media workers/child processes, and releases libmpv
+/// handles before Windows executes a self-update installer.
+#[tauri::command]
+pub async fn prepare_for_update_restart(state: State<'_, AppState>) -> Result<(), AppError> {
+    crate::shutdown_runtime_services(&state).await;
+    Ok(())
+}

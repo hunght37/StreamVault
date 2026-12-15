@@ -15,6 +15,8 @@
         "core:window:allow-is-fullscreen",
         "core:window:allow-start-dragging",
         "core:event:default",
-        "dialog:default"
+        "dialog:default",
+        "updater:default",
+        "process:allow-restart"
     ]
 }

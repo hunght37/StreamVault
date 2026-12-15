@@ -6,3 +6,4 @@ export * from './usePlayerStore';
 export * from './useSettingsStore';
 export * from './useSourcesStore';
 export * from './useToastStore';
+export * from './useUpdaterStore';

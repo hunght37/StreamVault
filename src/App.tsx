@@ -25,6 +25,7 @@ import {
     useSettingsStore,
     useSourcesStore,
     useToastStore,
+    useUpdaterStore,
     type WorkspaceRoute,
 } from './state';
 import type { RemoteCommand } from './types';
@@ -177,6 +178,19 @@ export function App({ renderRouteView }: AppProps) {
             }
 
             startupHydratedRef.current = true;
+
+            void useUpdaterStore.getState().initAppVersion();
+            void useUpdaterStore.getState().checkForUpdates({
+                silent: true,
+                notifyAvailable: (version) => {
+                    useToastStore.getState().pushToast({
+                        message: tRef.current('ABOUT.UPDATE_AVAILABLE', {
+                            version,
+                        }),
+                        variant: 'info',
+                    });
+                },
+            });
 
             try {
                 const pendingPath = await consumePendingOpenFile();

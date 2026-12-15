@@ -1,6 +1,6 @@
 # StreamVault Agent Development Workflow
 
-Common repository-wide rules live in [AGENTS.md](../../AGENTS.md). Use [the context map](../maintenance/agent-context-map.md) to locate the skill and contract for your task.
+Common repository-wide rules live in [AGENTS.md](../../AGENTS.md). Use [the context map](../maintenance/agent-context-map.md) to locate the skill and contract for your task and [the git workflow](git-workflow.md) for commit and branch conventions.
 
 ## TDD and Verification Loop
 
@@ -12,6 +12,7 @@ Common repository-wide rules live in [AGENTS.md](../../AGENTS.md). Use [the cont
    - `pnpm run agents:validate`
    - `pnpm run skills:validate`
    - `pnpm run changes:validate`
+   - `pnpm run commit:validate`
    - `pnpm run mpv:verify`
 
 ## Guidance and Skill Maintenance

@@ -26,3 +26,4 @@ StreamVault is a Windows 10/11 x64 (`x86_64-pc-windows-msvc`), single-profile IP
 - Pass logs, errors, and offline snapshots through `sv-core` redaction.
 - Exclude macOS, Linux, PWA, Smart TV, Hosted Sync, Household Multi-User Profiles, and IPTVnator branding (see `NOTICE.md` and `AGENTS.md`).
 - Record every code edit or repository task as a Markdown entry in `.changes/` following `.changes/README.md`, and verify with `pnpm run changes:validate`.
+- Follow Conventional Commits and `main`/`develop`/`<type>/<slug>` branching per `docs/development/git-workflow.md` (`pnpm run commit:validate`).

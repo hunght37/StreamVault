@@ -27,7 +27,7 @@ Trình phát IPTV kiêm hệ thống ghi hình cá nhân (DVR) gọn nhẹ cho W
 
 ## Cài đặt & Sử dụng (Windows 10/11 x64)
 
-1. Tải bản cài đặt **`StreamVault_0.1.0_x64_en-US.msi`** hoặc bản giải nén chạy ngay **`StreamVault-v0.1.0-windows-x64-portable.zip`** tại mục [Releases](https://github.com/hunght37/StreamVault/releases).
+1. Tải bản cài đặt **`StreamVault_0.1.1_x64_en-US.msi`** hoặc bản giải nén chạy ngay **`StreamVault-v0.1.1-windows-x64-portable.zip`** tại mục [Releases](https://github.com/hunght37/StreamVault/releases/latest).
 2. `libmpv-2.dll` và `cacert.pem` đã được đóng gói sẵn cạnh `streamvault.exe`.
 3. **(Tùy chọn cho tải HLS/DASH và ghi hình DVR):** Cài đặt `N_m3u8DL-RE.exe` và `ffmpeg.exe` vào `PATH` của Windows hoặc trỏ đường dẫn trực tiếp trong **Cài đặt → Phát lại / Tải xuống & DVR**.
 
@@ -50,6 +50,8 @@ pnpm tauri dev
 # 4. Kiểm tra tự động
 pnpm run agents:validate
 pnpm run skills:validate
+pnpm run changes:validate
+pnpm run commit:validate
 pnpm run i18n:validate
 pnpm run typecheck
 pnpm test
@@ -60,6 +62,14 @@ pnpm test:e2e
 pnpm tauri build --bundles msi
 node tools/mpv/verify-windows-bundle.mjs --target-dir src-tauri/target/release
 ```
+
+---
+
+## Quản Lý Dự Án & Lộ Trình
+
+- **Lộ trình & Danh sách Bug đang theo dõi:** Xem [ROADMAP.md](ROADMAP.md).
+- **Quy trình Issue, Project Board & Nhánh:** Xem [Quản lý Project](docs/development/project-management.md) và [Quy tắc Git Commit & Branch](docs/development/git-workflow.md).
+- **Quy tắc ghi nhận thay đổi:** Mọi chỉnh sửa mã nguồn/tài liệu phải đi kèm bản ghi trong [`.changes/`](.changes/README.md).
 
 ---
 

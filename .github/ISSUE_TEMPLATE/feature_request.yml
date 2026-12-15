@@ -1,0 +1,36 @@
+name: Feature Request
+description: Propose a new StreamVault capability or roadmap enhancement
+title: "[Feature]: "
+labels: ["type: feature"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Subsystem Area
+      options:
+        - player
+        - dvr
+        - downloads
+        - epg
+        - portals
+        - collections
+        - settings
+        - remote
+        - ui
+        - build
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement / Use case
+      description: What workflow is missing or difficult right now on Windows 10/11?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe desired behavior while staying Windows-only and single-profile (see AGENTS.md).
+    validations:
+      required: true

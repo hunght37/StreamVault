@@ -6,7 +6,7 @@ Read only the row(s) matching your task before editing. Common repository invari
 
 | Area / Crate / Directory | Canonical Docs & Tools | Repository Skill |
 | --- | --- | --- |
-| Workspace architecture, Cargo crates, Tauri v2 IPC (`src-tauri/src`, `src/`) | [Agent workflow](../development/agent-workflow.md), [Git workflow](../development/git-workflow.md), `src-tauri/Cargo.toml` | [streamvault-architecture](../../.agents/skills/streamvault-architecture/SKILL.md) |
+| Workspace architecture, Cargo crates, Tauri v2 IPC (`src-tauri/src`, `src/`) | [Agent workflow](../development/agent-workflow.md), [Git workflow](../development/git-workflow.md), [Project management](../development/project-management.md), [Roadmap](../../ROADMAP.md), `src-tauri/Cargo.toml` | [streamvault-architecture](../../.agents/skills/streamvault-architecture/SKILL.md) |
 | Core models, redaction, SSRF guard, host circuit breaker, Win32 process (`src-tauri/crates/sv-core`) | [AGENTS.md](../../AGENTS.md#implementation-invariants) | [streamvault-architecture](../../.agents/skills/streamvault-architecture/SKILL.md) |
 | SQLite WAL schema, FTS5 trigram, single-writer actor, parental filtering (`src-tauri/crates/sv-db`) | [SQLite Rust](../architecture/sqlite-rust.md), `src-tauri/crates/sv-db/Cargo.toml` | [streamvault-sqlite-rust](../../.agents/skills/streamvault-sqlite-rust/SKILL.md) |
 | M3U/KODIPROP, streaming XMLTV (`src-tauri/crates/sv-parsers`) | `src-tauri/crates/sv-parsers/Cargo.toml` | [streamvault-protocols](../../.agents/skills/streamvault-protocols/SKILL.md) |

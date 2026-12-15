@@ -1,10 +1,22 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setI18nLanguage } from '../../i18n';
 import { setTauriInvokeDriver } from '../../ipc/tauriBridge';
-import { DEFAULT_SETTINGS, usePlayerStore, useSettingsStore } from '../../state';
-import type { MpvSessionSnapshot, PlaybackTarget } from '../../types';
+import {
+    DEFAULT_SETTINGS,
+    useDvrStore,
+    useNavigationStore,
+    usePlayerStore,
+    useSettingsStore,
+    useSourcesStore,
+    useToastStore,
+} from '../../state';
+import type { MpvSessionSnapshot, PlaybackTarget, Playlist, RecordingItem } from '../../types';
+import { AppRouteView } from '../shell/AppRouteView';
+import { FullscreenChannelDrawer } from './FullscreenChannelDrawer';
 import { MultiviewManager } from './MultiviewManager';
 import { NativeHwndDock } from './NativeHwndDock';
+import { PlayerStage } from './PlayerStage';
 import { resolvePlaybackEngine } from './resolvePlaybackEngine';
 
 class MockResizeObserver {
@@ -49,17 +61,39 @@ function makeSnapshot(sessionId: string): MpvSessionSnapshot {
 }
 
 describe('PlayerStage & Hybrid Routing', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         MockResizeObserver.instances = [];
         vi.stubGlobal('ResizeObserver', MockResizeObserver);
         vi.stubGlobal('requestAnimationFrame', () => 1);
         vi.stubGlobal('cancelAnimationFrame', () => {});
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+        await setI18nLanguage('en');
 
         useSettingsStore.setState({
             settings: { ...DEFAULT_SETTINGS },
             loaded: true,
         });
+        useNavigationStore.setState({
+            current: { route: 'dashboard' },
+            history: [],
+            contextPanelOpen: true,
+            commandPaletteOpen: false,
+            shortcutsDialogOpen: false,
+            searchQuery: '',
+        });
+        useSourcesStore.setState({
+            playlists: [],
+            activePlaylistId: null,
+            loading: false,
+            error: null,
+            operationProgress: {},
+        });
+        useDvrStore.setState({
+            recordings: [],
+            loading: false,
+            error: null,
+        });
+        useToastStore.setState({ toasts: [] });
         usePlayerStore.setState({
             activeEngine: null,
             activeSessionId: null,
@@ -69,8 +103,15 @@ describe('PlayerStage & Hybrid Routing', () => {
             multiviewSlots: [],
             activeAudioSlot: null,
             playbackTarget: null,
+            nextTarget: null,
             playerOpen: false,
-        });
+            isFullscreen: false,
+        } as never);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        setTauriInvokeDriver(null);
     });
 
     it('routes ClearKey -> shaka-web, Multiview/frameCopy -> wgl-offscreen, and default -> native-hwnd', () => {
@@ -261,5 +302,312 @@ describe('PlayerStage & Hybrid Routing', () => {
             expect(activeSlots()).toEqual([3]);
             expect(audioSlotCalls).toContain(3);
         });
+    });
+
+    it('renders docked PlayerStage inline inside LiveLayout until Fullscreen, and wires Back / Overview navigation', async () => {
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900);
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+
+        setTauriInvokeDriver({
+            invoke: async <T,>(cmd: string) => {
+                if (cmd === 'mpv_create_hwnd_session') {
+                    return makeSnapshot('hwnd-dock') as T;
+                }
+                if (cmd === 'get_now_playing_batch') {
+                    return [] as T;
+                }
+                return undefined as T;
+            },
+        });
+
+        const m3uPlaylist: Playlist = {
+            _id: 'pl-m3u',
+            title: 'Live Pack',
+            type: 'm3u-url',
+            importDate: '2026-01-01T00:00:00Z',
+            lastUsage: '2026-01-01T00:00:00Z',
+            count: 2,
+            autoRefresh: false,
+            items: [
+                {
+                    id: 'ch-1',
+                    name: 'Channel One',
+                    url: 'http://127.0.0.1:4100/live/ch1.m3u8',
+                    group: { title: 'News' },
+                    tvg: { id: 'ch1', name: 'Channel One', logo: '' },
+                },
+                {
+                    id: 'ch-2',
+                    name: 'Channel Two',
+                    url: 'http://127.0.0.1:4100/live/ch2.m3u8',
+                    group: { title: 'Sports' },
+                    tvg: { id: 'ch2', name: 'Channel Two', logo: '' },
+                },
+            ],
+        };
+
+        useSourcesStore.setState({
+            playlists: [m3uPlaylist],
+            activePlaylistId: 'pl-m3u',
+        });
+        useNavigationStore.getState().navigate('live');
+
+        render(<AppRouteView route="live" />);
+
+        const chButton = await screen.findByText('Channel One');
+        fireEvent.click(chButton);
+
+        const stage = await screen.findByTestId('player-stage');
+        expect(stage.className).not.toContain('fixed');
+        expect(stage).toHaveAttribute('data-fullscreen', 'false');
+
+        // Enter fullscreen -> switches to fixed inset-0 overlay
+        fireEvent.click(screen.getByRole('button', { name: 'Enter fullscreen' }));
+        expect(stage.className).toContain('fixed');
+        expect(stage).toHaveAttribute('data-fullscreen', 'true');
+
+        // Back button exits fullscreen back to docked mode first
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(stage.className).not.toContain('fixed');
+        expect(stage).toHaveAttribute('data-fullscreen', 'false');
+
+        // Back to overview closes playback and navigates to dashboard
+        fireEvent.click(screen.getByRole('button', { name: 'Back to overview' }));
+        expect(useNavigationStore.getState().current.route).toBe('dashboard');
+        expect(usePlayerStore.getState().playerOpen).toBe(false);
+    });
+
+    it('closes non-Live overlay PlayerStage and goes back when Back is clicked on movies route', async () => {
+        setTauriInvokeDriver({
+            invoke: async <T,>(cmd: string) => {
+                if (cmd === 'mpv_create_hwnd_session') {
+                    return makeSnapshot('hwnd-vod') as T;
+                }
+                return undefined as T;
+            },
+        });
+
+        useNavigationStore.getState().navigate('movies');
+        usePlayerStore.getState().requestPlayback({
+            streamUrl: 'http://127.0.0.1:4100/vod/movie.mp4',
+            title: 'Movie One',
+            isLive: false,
+            contentType: 'vod',
+        });
+
+        render(<AppRouteView route="movies" />);
+
+        const stage = await screen.findByTestId('player-stage');
+        expect(stage.className).toContain('fixed');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(usePlayerStore.getState().playerOpen).toBe(false);
+        expect(useNavigationStore.getState().current.route).toBe('dashboard');
+    });
+
+    it('triggers dvr_start_manual and dvr_stop from PlayerStage Record button (NativeHwnd & ShakaClearKeyPlayer)', async () => {
+        const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+        const startedRecording: RecordingItem = {
+            id: 77,
+            status: 'recording',
+            recorderKind: 'dvr-manual',
+            fileSizeBytes: 0,
+            channelName: 'Channel Record',
+            streamUrl: 'http://127.0.0.1:4100/live/rec.ts',
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+        };
+
+        setTauriInvokeDriver({
+            invoke: async <T,>(cmd: string, args?: Record<string, unknown>) => {
+                calls.push({ cmd, args });
+                if (cmd === 'mpv_create_hwnd_session') {
+                    return makeSnapshot('hwnd-rec') as T;
+                }
+                if (cmd === 'dvr_start_manual') {
+                    return startedRecording as T;
+                }
+                return undefined as T;
+            },
+        });
+
+        usePlayerStore.getState().requestPlayback({
+            streamUrl: 'http://127.0.0.1:4100/live/rec.ts',
+            title: 'Channel Record',
+            isLive: true,
+            contentType: 'live',
+        });
+
+        const { unmount } = render(<PlayerStage />);
+
+        const recBtn = await screen.findByRole('button', { name: 'Record' });
+        fireEvent.click(recBtn);
+
+        await waitFor(() => {
+            expect(calls.some((c) => c.cmd === 'dvr_start_manual')).toBe(true);
+        });
+
+        const stopBtn = await screen.findByRole('button', {
+            name: 'Stop recording',
+        });
+        expect(stopBtn).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(stopBtn);
+
+        await waitFor(() => {
+            expect(calls).toContainEqual({
+                cmd: 'dvr_stop',
+                args: { recordingId: 77 },
+            });
+        });
+        unmount();
+
+        // Now verify ShakaClearKeyPlayer header has Fullscreen, Back, Back to overview, and Record
+        useDvrStore.setState({ recordings: [] });
+        usePlayerStore.getState().requestPlayback({
+            streamUrl: 'http://127.0.0.1:4100/dash/live.mpd',
+            title: 'ClearKey Live',
+            isLive: true,
+            drm: {
+                licenseType: 'clearkey',
+                supported: true,
+                clearKeys: { '001122': 'ffeedd' },
+            },
+        });
+
+        render(<PlayerStage />);
+
+        const shakaStage = await screen.findByTestId('player-stage');
+        fireEvent.click(screen.getByRole('button', { name: 'Enter fullscreen' }));
+        expect(shakaStage).toHaveAttribute('data-fullscreen', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(shakaStage).toHaveAttribute('data-fullscreen', 'false');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Record' }));
+        await waitFor(() => {
+            expect(
+                calls.filter((c) => c.cmd === 'dvr_start_manual').length
+            ).toBe(2);
+        });
+    });
+
+    it('FullscreenChannelDrawer loads M3U channels, hides NativeHwnd, and selects channel', async () => {
+        const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+        setTauriInvokeDriver({
+            invoke: async <T,>(cmd: string, args?: Record<string, unknown>) => {
+                calls.push({ cmd, args });
+                return undefined as T;
+            },
+        });
+
+        const m3uPlaylist: Playlist = {
+            _id: 'pl-drawer-m3u',
+            title: 'Drawer M3U',
+            type: 'm3u-url',
+            importDate: '2026-01-01T00:00:00Z',
+            lastUsage: '2026-01-01T00:00:00Z',
+            count: 2,
+            autoRefresh: false,
+            items: [
+                {
+                    id: 'm3u-1',
+                    name: 'Aurora News',
+                    url: 'http://127.0.0.1:4100/live/aurora.m3u8',
+                    group: { title: 'News' },
+                    tvg: { id: 'aurora', name: 'Aurora News', logo: '' },
+                },
+                {
+                    id: 'm3u-2',
+                    name: 'Bosphorus TV',
+                    url: 'http://127.0.0.1:4100/live/bosphorus.m3u8',
+                    group: { title: 'Docs' },
+                    tvg: { id: 'bosp', name: 'Bosphorus TV', logo: '' },
+                },
+            ],
+        };
+
+        useSourcesStore.setState({
+            playlists: [m3uPlaylist],
+            activePlaylistId: 'pl-drawer-m3u',
+        });
+        usePlayerStore.getState().setActiveSession('native-hwnd', 'hwnd-drawer');
+
+        const onClose = vi.fn();
+        const onSelectChannel = vi.fn();
+
+        const { unmount } = render(
+            <FullscreenChannelDrawer
+                open={true}
+                playlistId="pl-drawer-m3u"
+                onClose={onClose}
+                onSelectChannel={onSelectChannel}
+            />
+        );
+
+        await waitFor(() => {
+            expect(calls).toContainEqual({
+                cmd: 'mpv_set_hidden',
+                args: { sessionId: 'hwnd-drawer', hidden: true },
+            });
+        });
+
+        expect(await screen.findByText('Aurora News')).toBeInTheDocument();
+        expect(screen.getByText('Bosphorus TV')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByText('Bosphorus TV'));
+        expect(onSelectChannel).toHaveBeenCalledWith(
+            expect.objectContaining({
+                name: 'Bosphorus TV',
+                streamUrl: 'http://127.0.0.1:4100/live/bosphorus.m3u8',
+                sourceType: 'm3u',
+            })
+        );
+        expect(onClose).toHaveBeenCalled();
+
+        unmount();
+        await waitFor(() => {
+            expect(calls).toContainEqual({
+                cmd: 'mpv_set_hidden',
+                args: { sessionId: 'hwnd-drawer', hidden: false },
+            });
+        });
+    });
+
+    it('offsets overlay PlayerStage and FullscreenChannelDrawer below titlebar when windowed and goes full inset when fullscreen', () => {
+        usePlayerStore.setState({
+            playerOpen: true,
+            isFullscreen: false,
+            playbackTarget: {
+                streamUrl: 'http://127.0.0.1:4100/live/ch1.ts',
+                title: 'Overlay Channel',
+                isLive: true,
+            },
+        });
+        setTauriInvokeDriver({ invoke: (async () => makeSnapshot('hwnd-z')) as never });
+
+        const { rerender } = render(<PlayerStage docked={false} />);
+        expect(screen.getByTestId('player-stage').className).toContain('top-9');
+
+        const { rerender: rerenderDrawer } = render(
+            <FullscreenChannelDrawer
+                open={true}
+                onClose={() => {}}
+                onSelectChannel={() => {}}
+            />
+        );
+        expect(screen.getByRole('dialog').className).toContain('top-9');
+
+        act(() => {
+            usePlayerStore.getState().setFullscreen(true);
+        });
+        rerender(<PlayerStage docked={false} />);
+        expect(screen.getByTestId('player-stage').className).toContain('inset-0');
+        rerenderDrawer(
+            <FullscreenChannelDrawer
+                open={true}
+                onClose={() => {}}
+                onSelectChannel={() => {}}
+            />
+        );
+        expect(screen.getByRole('dialog').className).toContain('top-0');
     });
 });

@@ -171,6 +171,7 @@ export interface PlaybackTarget {
     isLive?: boolean;
     startTimeSeconds?: number;
     playlistId?: string;
+    sourceItemKey?: string;
     contentId?: number;
     xtreamId?: number;
     contentType?: 'live' | 'vod' | 'episode' | 'catchup' | 'recording' | 'download';

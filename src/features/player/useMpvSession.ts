@@ -6,7 +6,7 @@ import {
     mpvLoadStream,
     mpvSetBounds,
 } from '../../ipc/tauriBridge';
-import { usePlayerStore, useSettingsStore } from '../../state';
+import { useNavigationStore, usePlayerStore, useSettingsStore } from '../../state';
 import type { PlaybackTarget } from '../../types';
 import { buildLoadStreamRequest, measureElementBounds } from './playerHelpers';
 
@@ -32,6 +32,7 @@ export function useMpvSession({
     const settings = useSettingsStore((s) => s.settings);
     const setActiveSession = usePlayerStore((s) => s.setActiveSession);
     const clearSession = usePlayerStore((s) => s.clearSession);
+    const contextPanelOpen = useNavigationStore((s) => s.contextPanelOpen);
 
     const sessionIdRef = useRef<string | null>(null);
     const [sessionId, setSessionId] = useState<string | null>(null);
@@ -146,6 +147,28 @@ export function useMpvSession({
             window.removeEventListener('resize', syncBounds);
         };
     }, [viewportRef, sessionId]);
+
+    useEffect(() => {
+        const el = viewportRef.current;
+        if (!el || !sessionId) return;
+        const raf =
+            typeof requestAnimationFrame === 'function'
+                ? requestAnimationFrame(() => {
+                      const bounds = measureElementBounds(el);
+                      void mpvSetBounds({
+                          sessionId,
+                          cssBounds: bounds.cssBounds,
+                          zoomFactor: bounds.zoomFactor,
+                          displayScaleFactor: bounds.displayScaleFactor,
+                      }).catch(() => {});
+                  })
+                : null;
+        return () => {
+            if (raf !== null && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(raf);
+            }
+        };
+    }, [viewportRef, sessionId, contextPanelOpen]);
 
     return { sessionId, error, reload: () => {
         if (!sessionId) return;

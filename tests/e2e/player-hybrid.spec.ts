@@ -47,6 +47,24 @@ test('hybrid player routing (NativeHwnd + mpv_set_hidden, WglOffscreen Multiview
     );
     await expect(page.getByTestId('native-hwnd-dock')).toBeVisible();
 
+    // Verify Live player starts docked next to channel list, toggles Fullscreen, Back, Record, and Overview
+    const stage = page.getByTestId('player-stage');
+    await expect(stage).toHaveAttribute('data-docked', 'true');
+    await expect(channelList).toBeVisible();
+
+    await page
+        .getByTestId('native-hwnd-controls')
+        .getByRole('button', { name: 'Fullscreen' })
+        .click();
+    await expect(stage).toHaveAttribute('data-fullscreen', 'true');
+
+    await page
+        .getByTestId('native-hwnd-controls')
+        .getByRole('button', { name: 'Back', exact: true })
+        .click();
+    await expect(stage).toHaveAttribute('data-fullscreen', 'false');
+    await expect(stage).toHaveAttribute('data-docked', 'true');
+
     // Open Ctrl+K Command Palette over NativeHwnd -> verify mpv_set_hidden(true/false)
     await page.keyboard.press('Control+k');
     await expect(

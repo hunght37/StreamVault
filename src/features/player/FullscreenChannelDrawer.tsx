@@ -1,32 +1,42 @@
 import { Tv, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui';
-import { getContentPage } from '../../ipc/tauriBridge';
+import { getPlaylist } from '../../ipc/tauriBridge';
 import { usePlayerStore, useSourcesStore } from '../../state';
-import type { ContentRow } from '../../types';
+import { foldSearchText } from '../../utils';
+import {
+    loadPlaylistLiveChannels,
+    type LiveChannelItem,
+} from '../live/types';
 
 export interface FullscreenChannelDrawerProps {
     open: boolean;
     playlistId?: string;
     currentXtreamId?: number;
+    currentStreamUrl?: string;
     onClose: () => void;
-    onSelectChannel: (item: ContentRow) => void;
+    onSelectChannel: (channel: LiveChannelItem) => void;
 }
 
 export function FullscreenChannelDrawer({
     open,
     playlistId,
     currentXtreamId,
+    currentStreamUrl,
     onClose,
     onSelectChannel,
 }: FullscreenChannelDrawerProps) {
     const { t } = useTranslation();
+    const tRef = useRef(t);
+    tRef.current = t;
+    const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
     const acquireNativeHwndHide = usePlayerStore((s) => s.acquireNativeHwndHide);
     const releaseNativeHwndHide = usePlayerStore((s) => s.releaseNativeHwndHide);
+    const isFullscreen = usePlayerStore((s) => s.isFullscreen);
 
-    const [channels, setChannels] = useState<ContentRow[]>([]);
+    const [channels, setChannels] = useState<LiveChannelItem[]>([]);
     const [filter, setFilter] = useState('');
 
     useLayoutEffect(() => {
@@ -40,37 +50,51 @@ export function FullscreenChannelDrawer({
     useEffect(() => {
         if (!open) return;
         const pid = playlistId ?? activePlaylistId;
-        if (!pid) return;
+        if (!pid) {
+            setChannels([]);
+            return;
+        }
         let cancelled = false;
-        void getContentPage({
-            playlistId: pid,
-            contentType: 'live',
-            offset: 0,
-            limit: 200,
-        })
-            .then((page) => {
-                if (!cancelled) setChannels(page.items);
-            })
-            .catch(() => {});
+        const load = async () => {
+            const activePlaylist =
+                playlists.find((p) => p._id === pid) ?? (await getPlaylist(pid));
+            if (!activePlaylist || cancelled) {
+                if (!cancelled) setChannels([]);
+                return;
+            }
+            const res = await loadPlaylistLiveChannels(
+                activePlaylist,
+                tRef.current('EPG.LIVE_STREAM')
+            );
+            if (!cancelled) {
+                setChannels(res.channels);
+            }
+        };
+        void load().catch(() => {
+            if (!cancelled) setChannels([]);
+        });
         return () => {
             cancelled = true;
         };
-    }, [open, playlistId, activePlaylistId]);
+    }, [open, playlistId, activePlaylistId, playlists]);
 
     if (!open) {
         return null;
     }
 
-    const q = filter.trim().toLowerCase();
+    const q = foldSearchText(filter.trim());
     const visible = q
-        ? channels.filter((c) => c.title.toLowerCase().includes(q))
+        ? channels.filter((c) => foldSearchText(c.name).includes(q))
         : channels;
 
     return (
         <aside
             role="dialog"
             aria-label={t('EMBEDDED_MPV.PLAYER.CHANNEL_LIST')}
-            className="sv-no-drag fixed top-0 right-0 bottom-0 w-80 border-l border-white/15 flex flex-col shadow-2xl"
+            className={[
+                'sv-no-drag fixed right-0 bottom-0 w-80 border-l border-white/15 flex flex-col shadow-2xl',
+                isFullscreen ? 'top-0' : 'top-9',
+            ].join(' ')}
             style={{
                 backgroundColor: 'var(--pc-surface)',
                 color: 'var(--pc-text)',
@@ -104,7 +128,11 @@ export function FullscreenChannelDrawer({
 
             <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
                 {visible.map((ch) => {
-                    const active = ch.xtreamId === currentXtreamId;
+                    const active =
+                        (typeof currentXtreamId === 'number' &&
+                            ch.xtreamId === currentXtreamId) ||
+                        (Boolean(currentStreamUrl) &&
+                            ch.streamUrl === currentStreamUrl);
                     return (
                         <button
                             key={ch.id}
@@ -120,14 +148,14 @@ export function FullscreenChannelDrawer({
                                     : 'hover:bg-white/10',
                             ].join(' ')}
                         >
-                            {ch.posterUrl ? (
+                            {ch.logoUrl ? (
                                 <img
-                                    src={ch.posterUrl}
+                                    src={ch.logoUrl}
                                     alt=""
                                     className="w-6 h-6 rounded object-contain shrink-0 bg-black/40"
                                 />
                             ) : null}
-                            <span className="truncate">{ch.title}</span>
+                            <span className="truncate">{ch.name}</span>
                         </button>
                     );
                 })}

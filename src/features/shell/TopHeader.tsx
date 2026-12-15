@@ -4,6 +4,7 @@ import {
     Command,
     FolderOpen,
     HelpCircle,
+    LayoutDashboard,
     Lock,
     LockOpen,
     MoreHorizontal,
@@ -18,6 +19,7 @@ import { Button, Menu, type MenuEntry } from '../../components/ui';
 import {
     useNavigationStore,
     useParentalStore,
+    useSettingsStore,
     useSourcesStore,
     type WorkspaceRoute,
 } from '../../state';
@@ -69,6 +71,10 @@ export function TopHeader() {
     const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
     const setActivePlaylist = useSourcesStore((s) => s.setActivePlaylist);
+    const showDashboard = useSettingsStore((s) => s.settings.showDashboard);
+
+    const overviewRoute: WorkspaceRoute = showDashboard ? 'dashboard' : 'sources';
+    const showOverviewButton = currentRoute !== overviewRoute;
 
     const parentalStatus = useParentalStore((s) => s.status);
     const setPinDialogOpen = useParentalStore((s) => s.setPinDialogOpen);
@@ -202,6 +208,18 @@ export function TopHeader() {
             >
                 <ArrowLeft className="w-4 h-4" />
             </Button>
+
+            {showOverviewButton ? (
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t('WORKSPACE.SHELL.HOME_OVERVIEW')}
+                    title={t('WORKSPACE.SHELL.HOME_OVERVIEW')}
+                    onClick={() => navigate(overviewRoute)}
+                >
+                    <LayoutDashboard className="w-4 h-4" />
+                </Button>
+            ) : null}
 
             <Menu
                 align="left"

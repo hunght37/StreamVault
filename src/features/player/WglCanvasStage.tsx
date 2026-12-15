@@ -23,12 +23,16 @@ export interface WglCanvasStageProps {
     muted?: boolean;
     compact?: boolean;
     isFullscreen?: boolean;
+    isRecording?: boolean;
     showVolumeSlider?: boolean;
     onToggleFullscreen?: () => void;
+    onToggleRecord?: () => void;
     onOpenChannelDrawer?: () => void;
     onPlaybackError?: (message: string) => void;
     onSessionReady?: (sessionId: string) => void;
     onSessionDispose?: (sessionId: string) => void;
+    onBack?: () => void;
+    onBackToOverview?: () => void;
     onClose?: () => void;
 }
 
@@ -47,12 +51,16 @@ export function WglCanvasStage({
     muted: forcedMuted,
     compact = false,
     isFullscreen = false,
+    isRecording = false,
     showVolumeSlider,
     onToggleFullscreen,
+    onToggleRecord,
     onOpenChannelDrawer,
     onPlaybackError,
     onSessionReady,
     onSessionDispose,
+    onBack,
+    onBackToOverview,
     onClose,
 }: WglCanvasStageProps) {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -212,6 +220,7 @@ export function WglCanvasStage({
                         positionSeconds={snapshot?.positionSeconds ?? 0}
                         durationSeconds={snapshot?.durationSeconds ?? 0}
                         isFullscreen={isFullscreen}
+                        isRecording={isRecording}
                         openPanel={openPanel}
                         showVolumeSlider={
                             showVolumeSlider ?? multiviewSlot === undefined
@@ -221,7 +230,10 @@ export function WglCanvasStage({
                         }
                         onCommand={sendCmd}
                         onToggleFullscreen={onToggleFullscreen}
+                        onToggleRecord={onToggleRecord}
                         onOpenChannelDrawer={onOpenChannelDrawer}
+                        onBack={onBack}
+                        onBackToOverview={onBackToOverview}
                         onClose={onClose}
                     />
                 </div>

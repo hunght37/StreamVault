@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StateView } from '../../components/ui';
 import {
@@ -13,10 +13,11 @@ import {
     useToastStore,
     type WorkspaceRoute,
 } from '../../state';
-import type { ContentRow, EpgProgram, GlobalSearchResult } from '../../types';
-import { buildXtreamLiveStreamUrl, type LiveChannelItem } from '../live/types';
+import type { EpgProgram, GlobalSearchResult } from '../../types';
+import type { LiveChannelItem } from '../live/types';
 import { searchHitToContentRow } from './routeHelpers';
 import { useRouteSync, type SelectedMedia } from './useRouteSync';
+import { setAppWindowFullscreen } from './windowControls';
 
 const DashboardPage = lazy(() =>
     import('../dashboard/DashboardPage').then((m) => ({
@@ -89,16 +90,35 @@ const SettingsPage = lazy(() =>
 export function AppRouteView({ route }: { route: WorkspaceRoute }) {
     const { t } = useTranslation();
     const navigate = useNavigationStore((s) => s.navigate);
+    const goBack = useNavigationStore((s) => s.goBack);
+    const canGoBack = useNavigationStore((s) => s.canGoBack);
     const routeParam = useNavigationStore((s) => s.current.param);
     const settings = useSettingsStore((s) => s.settings);
     const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
     const playerOpen = usePlayerStore((s) => s.playerOpen);
+    const isFullscreen = usePlayerStore((s) => s.isFullscreen);
     const playbackTarget = usePlayerStore((s) => s.playbackTarget);
     const nextTarget = usePlayerStore((s) => s.nextTarget);
     const setNextTarget = usePlayerStore((s) => s.setNextTarget);
+    const setFullscreen = usePlayerStore((s) => s.setFullscreen);
+    const closePlayback = usePlayerStore((s) => s.closePlayback);
     const requestPlayback = usePlayerStore((s) => s.requestPlayback);
     const pushToast = useToastStore((s) => s.pushToast);
+
+    const overviewRoute: WorkspaceRoute = settings.showDashboard
+        ? 'dashboard'
+        : 'sources';
+    const prevRouteRef = useRef<WorkspaceRoute>(route);
+    useEffect(() => {
+        const prev = prevRouteRef.current;
+        prevRouteRef.current = route;
+        if (prev === 'live' && route !== 'live' && playerOpen && playbackTarget?.isLive) {
+            setFullscreen(false);
+            void setAppWindowFullscreen(false);
+            closePlayback();
+        }
+    }, [route, playerOpen, playbackTarget?.isLive, setFullscreen, closePlayback]);
 
     const [activeLiveId, setActiveLiveId] = useState<string | null>(null);
     const [selectedVod, setSelectedVod] = useState<SelectedMedia | null>(null);
@@ -175,6 +195,7 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
                 drm: ch.drm,
                 isLive: true,
                 playlistId: ch.playlistId,
+                sourceItemKey: ch.id,
                 contentId: ch.contentId,
                 xtreamId: ch.xtreamId,
                 contentType: 'live',
@@ -185,35 +206,26 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
         [pushToast, requestPlayback, t]
     );
 
-    const handleSelectLiveContentRow = useCallback(
-        (row: ContentRow) => {
-            const pl =
-                playlists.find((p) => p._id === activePlaylistId) ??
-                playlists[0];
-            if (!pl) return;
-            const streamUrl =
-                row.directSource?.trim() ||
-                buildXtreamLiveStreamUrl(pl, row.xtreamId, 'ts');
-            void handlePlayChannel({
-                id: `xtream:${pl._id}:${row.id}`,
-                channelNumber: 1,
-                contentId: row.id,
-                xtreamId: row.xtreamId,
-                playlistId: pl._id,
-                playlistName: pl.title,
-                sourceType: pl.type === 'stalker' ? 'stalker' : 'xtream',
-                categoryId: row.categoryId,
-                groupTitle: '',
-                name: row.title,
-                logoUrl: row.posterUrl ?? row.backdropUrl,
-                streamUrl,
-                epgChannelId: row.epgChannelId,
-                isRadio: false,
-                catchupDays: row.tvArchive ? row.tvArchiveDuration ?? 1 : 0,
-            });
-        },
-        [playlists, activePlaylistId, handlePlayChannel]
-    );
+    const handlePlayerBackToOverview = useCallback(() => {
+        setFullscreen(false);
+        void setAppWindowFullscreen(false);
+        closePlayback();
+        navigate(overviewRoute);
+    }, [setFullscreen, closePlayback, navigate, overviewRoute]);
+
+    const handleLiveDockedBack = useCallback(() => {
+        closePlayback();
+        if (canGoBack()) {
+            goBack();
+        }
+    }, [closePlayback, canGoBack, goBack]);
+
+    const handleOverlayBack = useCallback(() => {
+        setFullscreen(false);
+        void setAppWindowFullscreen(false);
+        closePlayback();
+        goBack();
+    }, [setFullscreen, closePlayback, goBack]);
 
     const handlePlayCatchup = useCallback(
         (catchupUrl: string, program: EpgProgram, ch: LiveChannelItem) => {
@@ -279,10 +291,13 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
                         playerSlot={
                             playerOpen && playbackTarget ? (
                                 <PlayerStage
+                                    docked={!isFullscreen}
                                     nextTarget={nextTarget}
-                                    onSelectLiveChannel={
-                                        handleSelectLiveContentRow
+                                    onSelectLiveChannel={(ch) =>
+                                        void handlePlayChannel(ch)
                                     }
+                                    onBack={handleLiveDockedBack}
+                                    onBackToOverview={handlePlayerBackToOverview}
                                 />
                             ) : undefined
                         }
@@ -378,7 +393,14 @@ export function AppRouteView({ route }: { route: WorkspaceRoute }) {
             }
         >
             {renderContent()}
-            {showOverlayPlayer ? <PlayerStage nextTarget={nextTarget} /> : null}
+            {showOverlayPlayer ? (
+                <PlayerStage
+                    nextTarget={nextTarget}
+                    onSelectLiveChannel={(ch) => void handlePlayChannel(ch)}
+                    onBack={handleOverlayBack}
+                    onBackToOverview={handlePlayerBackToOverview}
+                />
+            ) : null}
         </Suspense>
     );
 }

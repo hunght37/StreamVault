@@ -6,44 +6,71 @@ import {
     closeExternalPlayer,
     launchExternalPlayer,
     onMpvSnapshot,
-    savePlaybackPosition,
 } from '../../ipc/tauriBridge';
-import { usePlayerStore, useSettingsStore, useToastStore } from '../../state';
-import type { ContentRow, PlaybackTarget } from '../../types';
-import { toggleFullscreenAppWindow } from '../shell/windowControls';
+import {
+    useDvrStore,
+    useNavigationStore,
+    usePlayerStore,
+    useSettingsStore,
+    useSourcesStore,
+    useToastStore,
+} from '../../state';
+import type { PlaybackTarget } from '../../types';
+import {
+    findActiveRecording,
+    togglePlaybackTargetRecording,
+} from '../live/liveRecordingHelper';
+import type { LiveChannelItem } from '../live/types';
+import { setAppWindowFullscreen } from '../shell/windowControls';
 import { FullscreenChannelDrawer } from './FullscreenChannelDrawer';
 import { NativeHwndDock } from './NativeHwndDock';
 import { ShakaClearKeyPlayer } from './ShakaClearKeyPlayer';
 import { UpNextOverlay } from './UpNextOverlay';
 import { WglCanvasStage } from './WglCanvasStage';
-import { mergeTargetHeaders } from './playerHelpers';
+import {
+    buildExternalLaunchRequest,
+    liveChannelToPlaybackTarget,
+    persistTargetPlaybackPosition,
+    shouldShowUpNextCard,
+} from './playerHelpers';
 import { resolvePlaybackEngine } from './resolvePlaybackEngine';
 import { useVodAutoFailover } from './useVodAutoFailover';
 
 export interface PlayerStageProps {
     multiviewActive?: boolean;
+    docked?: boolean;
     nextTarget?: PlaybackTarget | null;
-    onSelectLiveChannel?: (item: ContentRow) => void;
+    onSelectLiveChannel?: (channel: LiveChannelItem) => void;
+    onBack?: () => void;
+    onBackToOverview?: () => void;
 }
 
 export function PlayerStage({
     multiviewActive = false,
+    docked = false,
     nextTarget = null,
     onSelectLiveChannel,
+    onBack,
+    onBackToOverview,
 }: PlayerStageProps) {
     const { t } = useTranslation();
     const settings = useSettingsStore((s) => s.settings);
     const playbackTarget = usePlayerStore((s) => s.playbackTarget);
     const playerOpen = usePlayerStore((s) => s.playerOpen);
+    const isFullscreen = usePlayerStore((s) => s.isFullscreen);
     const snapshot = usePlayerStore((s) => s.snapshot);
     const externalSession = usePlayerStore((s) => s.externalSession);
     const closePlayback = usePlayerStore((s) => s.closePlayback);
+    const setFullscreen = usePlayerStore((s) => s.setFullscreen);
     const requestPlayback = usePlayerStore((s) => s.requestPlayback);
     const updateSnapshot = usePlayerStore((s) => s.updateSnapshot);
     const setExternalSession = usePlayerStore((s) => s.setExternalSession);
+    const recordings = useDvrStore((s) => s.recordings);
+    const upsertRecordingLocal = useDvrStore((s) => s.upsertRecordingLocal);
+    const playlists = useSourcesStore((s) => s.playlists);
+    const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
     const pushToast = useToastStore((s) => s.pushToast);
 
-    const [isFullscreen, setIsFullscreen] = useState(false);
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [upNextDismissed, setUpNextDismissed] = useState(false);
 
@@ -56,42 +83,23 @@ export function PlayerStage({
 
     useEffect(() => {
         if (!playerOpen) return;
+        let disposed = false;
         let unlisten: (() => void) | null = null;
         void onMpvSnapshot((snap) => {
-            updateSnapshot(snap);
+            if (!disposed) updateSnapshot(snap);
         }).then((fn) => {
-            unlisten = fn;
+            if (disposed) fn();
+            else unlisten = fn;
         });
         return () => {
+            disposed = true;
             unlisten?.();
         };
     }, [playerOpen, updateSnapshot]);
 
     const persistPosition = useCallback(
         (posSeconds: number, durSeconds?: number) => {
-            if (
-                !playbackTarget ||
-                !playbackTarget.playlistId ||
-                !playbackTarget.xtreamId
-            ) {
-                return;
-            }
-            if (
-                playbackTarget.contentType !== 'vod' &&
-                playbackTarget.contentType !== 'episode'
-            ) {
-                return;
-            }
-            if (posSeconds <= 0) return;
-            void savePlaybackPosition(playbackTarget.playlistId, {
-                contentXtreamId: playbackTarget.xtreamId,
-                contentType: playbackTarget.contentType,
-                seriesXtreamId: playbackTarget.seriesId,
-                seasonNumber: playbackTarget.seasonNumber,
-                episodeNumber: playbackTarget.episodeNumber,
-                positionSeconds: Math.floor(posSeconds),
-                durationSeconds: durSeconds ? Math.floor(durSeconds) : undefined,
-            }).catch(() => {});
+            persistTargetPlaybackPosition(playbackTarget, posSeconds, durSeconds);
         },
         [playbackTarget]
     );
@@ -117,35 +125,14 @@ export function PlayerStage({
         pushToast,
     });
 
-    const externalPlayerKind = settings.player === 'vlc' ? 'vlc' : 'mpv';
-    const externalExecutablePath =
-        externalPlayerKind === 'vlc'
-            ? settings.vlcPlayerPath
-            : settings.mpvPlayerPath;
-    const externalExtraArguments =
-        externalPlayerKind === 'vlc'
-            ? settings.vlcPlayerArguments
-            : settings.mpvPlayerArguments;
-    const externalReuseInstance =
-        externalPlayerKind === 'vlc'
-            ? settings.vlcReuseInstance
-            : settings.mpvReuseInstance;
-
     useEffect(() => {
         if (!playerOpen || !playbackTarget || engine !== 'external') {
             return;
         }
         let cancelled = false;
-        void launchExternalPlayer({
-            player: externalPlayerKind,
-            executablePath: externalExecutablePath,
-            streamUrl: playbackTarget.streamUrl,
-            title: playbackTarget.title,
-            headers: mergeTargetHeaders(playbackTarget),
-            extraArguments: externalExtraArguments,
-            reuseInstance: externalReuseInstance,
-            startSeconds: playbackTarget.startTimeSeconds,
-        })
+        void launchExternalPlayer(
+            buildExternalLaunchRequest(playbackTarget, settings)
+        )
             .then((info) => {
                 if (!cancelled) setExternalSession(info);
             })
@@ -164,10 +151,13 @@ export function PlayerStage({
         playerOpen,
         playbackTarget,
         engine,
-        externalPlayerKind,
-        externalExecutablePath,
-        externalExtraArguments,
-        externalReuseInstance,
+        settings.player,
+        settings.mpvPlayerPath,
+        settings.vlcPlayerPath,
+        settings.mpvPlayerArguments,
+        settings.vlcPlayerArguments,
+        settings.mpvReuseInstance,
+        settings.vlcReuseInstance,
         setExternalSession,
         pushToast,
     ]);
@@ -180,6 +170,10 @@ export function PlayerStage({
             void closeExternalPlayer(externalSession.sessionId).catch(() => {});
             setExternalSession(null);
         }
+        if (isFullscreen) {
+            setFullscreen(false);
+            void setAppWindowFullscreen(false);
+        }
         setDrawerOpen(false);
         closePlayback();
     }, [
@@ -188,14 +182,99 @@ export function PlayerStage({
         engine,
         externalSession,
         setExternalSession,
+        isFullscreen,
+        setFullscreen,
         closePlayback,
     ]);
 
     const handleToggleFullscreen = useCallback(() => {
-        void toggleFullscreenAppWindow().then((next) => {
-            setIsFullscreen(next);
+        const next = !isFullscreen;
+        setFullscreen(next);
+        void setAppWindowFullscreen(next);
+    }, [isFullscreen, setFullscreen]);
+
+    const handleBack = useCallback(() => {
+        if (isFullscreen) {
+            setFullscreen(false);
+            void setAppWindowFullscreen(false);
+            return;
+        }
+        if (!docked || !onBack) {
+            handleClose();
+        }
+        onBack?.();
+    }, [isFullscreen, setFullscreen, docked, handleClose, onBack]);
+
+    const handleBackToOverview = useCallback(() => {
+        handleClose();
+        if (onBackToOverview) {
+            onBackToOverview();
+            return;
+        }
+        useNavigationStore
+            .getState()
+            .navigate(settings.showDashboard ? 'dashboard' : 'sources');
+    }, [handleClose, onBackToOverview, settings.showDashboard]);
+
+    const activePlaylist = playbackTarget
+        ? (playlists.find(
+              (p) => p._id === (playbackTarget.playlistId ?? activePlaylistId)
+          ) ?? null)
+        : null;
+
+    const activeSourceKey =
+        playbackTarget?.sourceItemKey ??
+        (playbackTarget?.playlistId && typeof playbackTarget.contentId === 'number'
+            ? `xtream:${playbackTarget.playlistId}:${playbackTarget.contentId}`
+            : undefined);
+
+    const isRecording = playbackTarget
+        ? Boolean(
+              findActiveRecording(recordings, {
+                  sourceItemKey: activeSourceKey,
+                  channelName: playbackTarget.title,
+                  streamUrl: playbackTarget.streamUrl,
+              })
+          )
+        : false;
+
+    const canRecordTarget = Boolean(
+        playbackTarget &&
+            playbackTarget.contentType !== 'download' &&
+            playbackTarget.contentType !== 'recording'
+    );
+
+    const handleToggleRecord = useCallback(() => {
+        if (!playbackTarget) return;
+        void togglePlaybackTargetRecording({
+            target: playbackTarget,
+            playlist: activePlaylist,
+            recordings,
+            upsertRecordingLocal,
+            pushToast,
+            t,
         });
-    }, []);
+    }, [
+        playbackTarget,
+        activePlaylist,
+        recordings,
+        upsertRecordingLocal,
+        pushToast,
+        t,
+    ]);
+
+    const handleDrawerSelectChannel = useCallback(
+        (ch: LiveChannelItem) => {
+            if (onSelectLiveChannel) {
+                onSelectLiveChannel(ch);
+                return;
+            }
+            if (ch.streamUrl) {
+                requestPlayback(liveChannelToPlaybackTarget(ch));
+            }
+        },
+        [onSelectLiveChannel, requestPlayback]
+    );
 
     if (!playerOpen || !playbackTarget || !engine) {
         return null;
@@ -234,29 +313,41 @@ export function PlayerStage({
         );
     }
 
-    const showUpNext =
-        Boolean(nextTarget) &&
-        settings.seriesAutoplay &&
-        settings.playerUpNextCard &&
-        !upNextDismissed &&
-        Boolean(
-            snapshot &&
-                ((snapshot.durationSeconds &&
-                    snapshot.durationSeconds > 30 &&
-                    snapshot.durationSeconds - snapshot.positionSeconds <= 15) ||
-                    snapshot.status === 'ended')
-        );
+    const showUpNext = shouldShowUpNextCard(
+        nextTarget,
+        settings,
+        upNextDismissed,
+        snapshot
+    );
+
+    const isInlineDocked = docked && !isFullscreen;
+    const recordHandler = canRecordTarget ? handleToggleRecord : undefined;
+    const stagePositionClass = isInlineDocked
+        ? 'sv-video-stage relative w-full h-full flex flex-col bg-black rounded-[var(--app-radius-2xl)] overflow-hidden'
+        : isFullscreen
+          ? 'sv-video-stage fixed inset-0 flex flex-col bg-black'
+          : 'sv-video-stage fixed top-9 inset-x-0 bottom-0 flex flex-col bg-black';
 
     return (
         <div
             data-testid="player-stage"
             data-engine={engine}
-            className="sv-video-stage fixed inset-0 flex flex-col bg-black"
-            style={{ zIndex: 'var(--app-z-floating)' }}
+            data-docked={isInlineDocked ? 'true' : 'false'}
+            data-fullscreen={isFullscreen ? 'true' : 'false'}
+            className={stagePositionClass}
+            style={
+                isInlineDocked ? undefined : { zIndex: 'var(--app-z-floating)' }
+            }
         >
             {engine === 'shaka-web' ? (
                 <ShakaClearKeyPlayer
                     target={playbackTarget}
+                    isFullscreen={isFullscreen}
+                    isRecording={isRecording}
+                    onToggleFullscreen={handleToggleFullscreen}
+                    onToggleRecord={recordHandler}
+                    onBack={handleBack}
+                    onBackToOverview={handleBackToOverview}
                     onTimeUpdate={(pos, dur) => {
                         if (Math.abs(pos - lastSavedPosRef.current) >= 10) {
                             lastSavedPosRef.current = pos;
@@ -278,8 +369,12 @@ export function PlayerStage({
                     target={playbackTarget}
                     snapshot={snapshot}
                     isFullscreen={isFullscreen}
+                    isRecording={isRecording}
                     showVolumeSlider={!multiviewActive}
                     onToggleFullscreen={handleToggleFullscreen}
+                    onToggleRecord={recordHandler}
+                    onBack={handleBack}
+                    onBackToOverview={handleBackToOverview}
                     onOpenChannelDrawer={
                         playbackTarget.isLive && settings.fullscreenChannelPanel
                             ? () => setDrawerOpen(true)
@@ -295,7 +390,11 @@ export function PlayerStage({
                     target={playbackTarget}
                     snapshot={snapshot}
                     isFullscreen={isFullscreen}
+                    isRecording={isRecording}
                     onToggleFullscreen={handleToggleFullscreen}
+                    onToggleRecord={recordHandler}
+                    onBack={handleBack}
+                    onBackToOverview={handleBackToOverview}
                     onOpenChannelDrawer={
                         playbackTarget.isLive && settings.fullscreenChannelPanel
                             ? () => setDrawerOpen(true)
@@ -322,8 +421,9 @@ export function PlayerStage({
                 open={drawerOpen}
                 playlistId={playbackTarget.playlistId}
                 currentXtreamId={playbackTarget.xtreamId}
+                currentStreamUrl={playbackTarget.streamUrl}
                 onClose={() => setDrawerOpen(false)}
-                onSelectChannel={(ch) => onSelectLiveChannel?.(ch)}
+                onSelectChannel={handleDrawerSelectChannel}
             />
         </div>
     );

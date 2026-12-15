@@ -337,7 +337,9 @@ export function LiveLayout({
                                 channel={ch}
                                 isFavorite={favoriteIds.has(ch.id)}
                                 isRecording={
-                                    recordingKeys.has(ch.id) || recordingKeys.has(ch.name)
+                                    recordingKeys.has(ch.id) ||
+                                    recordingKeys.has(ch.streamUrl) ||
+                                    recordingKeys.has(ch.name)
                                 }
                                 onPlay={(item) => {
                                     setInternalActiveId(item.id);
@@ -354,8 +356,10 @@ export function LiveLayout({
 
             <aside
                 className={[
-                    playerSlot ? 'flex' : 'hidden min-[960px]:flex',
-                    'w-[340px] xl:w-[420px] shrink-0 h-full flex-col bg-[var(--app-shell-bg)]',
+                    playerSlot
+                        ? 'flex w-[360px] lg:w-[440px] xl:w-[500px] p-2'
+                        : 'hidden min-[960px]:flex w-[340px] xl:w-[420px]',
+                    'shrink-0 h-full flex-col bg-[var(--app-shell-bg)]',
                 ].join(' ')}
             >
                 {playerSlot ? (

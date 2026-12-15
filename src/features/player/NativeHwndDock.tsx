@@ -20,9 +20,13 @@ export interface NativeHwndDockProps {
     target: PlaybackTarget;
     snapshot: MpvSessionSnapshot | null;
     isFullscreen: boolean;
+    isRecording?: boolean;
     onToggleFullscreen: () => void;
+    onToggleRecord?: () => void;
     onOpenChannelDrawer?: () => void;
     onPlaybackError?: (message: string) => void;
+    onBack?: () => void;
+    onBackToOverview?: () => void;
     onClose: () => void;
 }
 
@@ -38,9 +42,13 @@ export function NativeHwndDock({
     target,
     snapshot,
     isFullscreen,
+    isRecording = false,
     onToggleFullscreen,
+    onToggleRecord,
     onOpenChannelDrawer,
     onPlaybackError,
+    onBack,
+    onBackToOverview,
     onClose,
 }: NativeHwndDockProps) {
     const viewportRef = useRef<HTMLDivElement>(null);
@@ -159,11 +167,15 @@ export function NativeHwndDock({
                     positionSeconds={snapshot?.positionSeconds ?? 0}
                     durationSeconds={snapshot?.durationSeconds ?? 0}
                     isFullscreen={isFullscreen}
+                    isRecording={isRecording}
                     openPanel={openPanel}
                     onTogglePanel={togglePanel}
                     onCommand={sendCmd}
                     onToggleFullscreen={onToggleFullscreen}
+                    onToggleRecord={onToggleRecord}
                     onOpenChannelDrawer={onOpenChannelDrawer}
+                    onBack={onBack}
+                    onBackToOverview={onBackToOverview}
                     onClose={onClose}
                 />
             </footer>

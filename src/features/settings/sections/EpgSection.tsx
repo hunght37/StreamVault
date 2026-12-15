@@ -5,6 +5,7 @@ import { Button, SegmentedControl } from '../../../components/ui';
 import { importXmltv } from '../../../ipc/tauriBridge';
 import { useToastStore } from '../../../state';
 import type { EpgViewMode } from '../../../types';
+import { EpgImportControls } from '../../epg/EpgImportControls';
 import type { SettingsSectionProps } from './GeneralSection';
 import { SectionHeader, SettingsRow, ToggleRow } from './SettingsField';
 
@@ -163,6 +164,10 @@ export function EpgSection({ draft, onChange }: SettingsSectionProps) {
                         ))}
                     </div>
                 ) : null}
+
+                <div className="pt-2 border-t border-[var(--app-separator)]">
+                    <EpgImportControls compact initialUrl={draft.epgUrl[0] ?? ''} />
+                </div>
             </div>
 
             <label className="flex flex-col gap-1 text-[length:var(--app-text-xs)] text-[var(--app-muted-color)]">

@@ -44,10 +44,11 @@ test('import XMLTV, inspect Timeline and List views, adjust EPG offset, and open
     await expect(timeline.getByText('Global Evening Desk')).toBeVisible();
     await expect(timeline.getByText('Nightline Horizon')).toBeVisible();
 
-    // Adjust EPG offset
+    // Adjust EPG offset (keep shifted Nightline Horizon inside current local calendar day)
+    const safeOffset = new Date().getHours() >= 21 ? '-60' : '60';
     const offsetInput = page.getByLabel('EPG time offset');
-    await offsetInput.fill('60');
-    await expect(offsetInput).toHaveValue('60');
+    await offsetInput.fill(safeOffset);
+    await expect(offsetInput).toHaveValue(safeOffset);
 
     // Switch to List view
     await page.getByRole('radio', { name: 'List' }).click();
@@ -67,4 +68,18 @@ test('import XMLTV, inspect Timeline and List views, adjust EPG offset, and open
     await expect(
         progDialog.getByRole('button', { name: 'Schedule recording' })
     ).toBeVisible();
+    await progDialog.getByRole('button', { name: 'Close', exact: true }).click();
+
+    // Paste XML EPG mode
+    await page.getByRole('radio', { name: 'Paste XML' }).click();
+    const now = new Date();
+    const noonUtc = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+    const noonEndUtc = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 14, 0, 0);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const fmt = (d: Date) =>
+        `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())} +0000`;
+    const pastedXml = `<?xml version="1.0" encoding="UTF-8"?><tv><channel id="aurora-news.fictional"><display-name>Aurora News HD</display-name></channel><programme start="${fmt(noonUtc)}" stop="${fmt(noonEndUtc)}" channel="aurora-news.fictional"><title>Pasted Special Bulletin</title></programme></tv>`;
+    await page.getByLabel('XMLTV content').fill(pastedXml);
+    await page.getByRole('button', { name: 'EPG import' }).click();
+    await expect(listScroll.getByText('Pasted Special Bulletin')).toBeVisible();
 });

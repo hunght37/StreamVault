@@ -193,6 +193,8 @@ pub fn run() {
             commands::portals::reset_host_connectivity_guard,
             // epg
             commands::epg::import_xmltv,
+            commands::epg::import_xmltv_text,
+            commands::epg::import_xmltv_file,
             commands::epg::get_epg_channels,
             commands::epg::get_epg_programs,
             commands::epg::get_now_playing_batch,

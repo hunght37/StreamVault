@@ -1,4 +1,4 @@
-use std::io::{BufReader, Cursor, Read};
+use std::io::BufReader;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sv_core::{
@@ -9,70 +9,21 @@ use sv_db::epg::{
     delete_epg_mapping as db_delete_epg_mapping, get_epg_channels as db_get_epg_channels,
     search_epg_channels as db_search_epg_channels,
 };
-use sv_parsers::{parse_xmltv_stream_with_options, XmltvBatch, XmltvParseOptions};
 use sv_portals::PortalCancelToken;
 use tauri::State;
 
+#[path = "epg_ingest.rs"]
+mod epg_ingest;
+
+use epg_ingest::{
+    import_xmltv_file_with_db, import_xmltv_text_with_db, ingest_xmltv_from_stream_reader,
+    ChannelReader, PortalCancelGuard,
+};
 use crate::commands::portals::XmltvImportResult;
 use crate::state::AppState;
 
 const XMLTV_MAX_REDIRECTS: usize = 5;
 const XMLTV_STREAM_CHUNK_QUEUE: usize = 8;
-const XMLTV_BATCH_WRITE_QUEUE: usize = 4;
-
-struct PortalCancelGuard<'a> {
-    state: &'a AppState,
-    op_id: String,
-}
-
-impl Drop for PortalCancelGuard<'_> {
-    fn drop(&mut self) {
-        self.state.remove_portal_cancel(&self.op_id);
-    }
-}
-
-struct ChannelReader {
-    rx: tokio::sync::mpsc::Receiver<Result<Vec<u8>, AppError>>,
-    current: Cursor<Vec<u8>>,
-    eof: bool,
-}
-
-impl ChannelReader {
-    fn new(rx: tokio::sync::mpsc::Receiver<Result<Vec<u8>, AppError>>) -> Self {
-        Self {
-            rx,
-            current: Cursor::new(Vec::new()),
-            eof: false,
-        }
-    }
-}
-
-impl Read for ChannelReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        loop {
-            let n = self.current.read(buf)?;
-            if n > 0 {
-                return Ok(n);
-            }
-            if self.eof {
-                return Ok(0);
-            }
-            match self.rx.blocking_recv() {
-                Some(Ok(chunk)) => {
-                    self.current = Cursor::new(chunk);
-                }
-                Some(Err(err)) => {
-                    self.eof = true;
-                    return Err(std::io::Error::other(err.to_string()));
-                }
-                None => {
-                    self.eof = true;
-                    return Ok(0);
-                }
-            }
-        }
-    }
-}
 
 #[tauri::command]
 pub async fn import_xmltv(
@@ -93,7 +44,6 @@ pub async fn import_xmltv(
 
     let (chunk_tx, chunk_rx) =
         tokio::sync::mpsc::channel::<Result<Vec<u8>, AppError>>(XMLTV_STREAM_CHUNK_QUEUE);
-    let (batch_tx, mut batch_rx) = tokio::sync::mpsc::channel::<XmltvBatch>(XMLTV_BATCH_WRITE_QUEUE);
 
     let cancel_fetch = cancel.clone();
     let fetch_url = trimmed.clone();
@@ -130,75 +80,48 @@ pub async fn import_xmltv(
         }
     };
 
-    let cancel_parse = cancel.clone();
-    let op_id_parse = op_id.clone();
-    let source_parse = trimmed.clone();
-    let parse_handle = tokio::task::spawn_blocking(move || {
-        let reader = BufReader::new(ChannelReader::new(chunk_rx));
-        parse_xmltv_stream_with_options(
-            reader,
-            XmltvParseOptions {
-                source_url: Some(source_parse),
-                content_type,
-                ..Default::default()
-            },
-            |batch| {
-                if cancel_parse.is_cancelled() {
-                    return Err(AppError::Cancelled {
-                        operation_id: Some(op_id_parse.clone()),
-                    });
-                }
-                batch_tx
-                    .blocking_send(batch)
-                    .map_err(|_| AppError::internal("XMLTV DB batch writer stopped"))
-            },
-        )
-        .map_err(|e| AppError::portal(format!("Failed to parse XMLTV: {e}")))
-    });
+    let ingest_fut = ingest_xmltv_from_stream_reader(
+        &state,
+        op_id,
+        trimmed,
+        content_type,
+        cancel,
+        move || Ok(BufReader::new(ChannelReader::new(chunk_rx))),
+    );
 
-    let parse_fut = async move {
-        parse_handle
-            .await
-            .map_err(|e| AppError::internal(format!("XMLTV parser task failed: {e}")))?
+    let ((), result) = tokio::try_join!(fetch_fut, ingest_fut)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn import_xmltv_text(
+    state: State<'_, AppState>,
+    text: String,
+    source_label: Option<String>,
+    operation_id: Option<String>,
+) -> Result<XmltvImportResult, AppError> {
+    let op_id = operation_id.unwrap_or_else(|| "import-xmltv-text".to_string());
+    let cancel = state.register_portal_cancel(&op_id);
+    let _cancel_guard = PortalCancelGuard {
+        state: &state,
+        op_id: op_id.clone(),
     };
+    import_xmltv_text_with_db(&state.db, op_id, text, source_label, cancel).await
+}
 
-    let db = state.db.clone();
-    let op_id_db = op_id.clone();
-    let source_db = trimmed.clone();
-    let write_fut = async move {
-        let mut first_write = true;
-        while let Some(batch) = batch_rx.recv().await {
-            let refresh = first_write;
-            first_write = false;
-            let (channels, programs) = match batch {
-                XmltvBatch::Channels(ch) => (ch, Vec::new()),
-                XmltvBatch::Programs(pr) => (Vec::new(), pr),
-            };
-            db.upsert_epg_batch(
-                op_id_db.clone(),
-                source_db.clone(),
-                channels,
-                programs,
-                refresh,
-            )
-            .await?;
-        }
-        Ok::<bool, AppError>(first_write)
+#[tauri::command]
+pub async fn import_xmltv_file(
+    state: State<'_, AppState>,
+    file_path: String,
+    operation_id: Option<String>,
+) -> Result<XmltvImportResult, AppError> {
+    let op_id = operation_id.unwrap_or_else(|| "import-xmltv-file".to_string());
+    let cancel = state.register_portal_cancel(&op_id);
+    let _cancel_guard = PortalCancelGuard {
+        state: &state,
+        op_id: op_id.clone(),
     };
-
-    let ((), stats, still_unflushed) = tokio::try_join!(fetch_fut, parse_fut, write_fut)?;
-
-    if still_unflushed {
-        state
-            .db
-            .upsert_epg_batch(op_id, trimmed, Vec::new(), Vec::new(), true)
-            .await?;
-    }
-
-    Ok(XmltvImportResult {
-        total_channels: stats.total_channels,
-        total_programs: stats.total_programs,
-    })
+    import_xmltv_file_with_db(&state.db, op_id, file_path, cancel).await
 }
 
 async fn open_xmltv_response(
@@ -337,4 +260,129 @@ pub async fn delete_epg_mapping(
             db_delete_epg_mapping(conn, &channel_key)
         })
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use sv_core::AppError;
+    use sv_db::epg::get_epg_channels;
+    use sv_db::DbHandle;
+    use sv_portals::PortalCancelToken;
+
+    use super::epg_ingest::{
+        import_xmltv_file_with_db, import_xmltv_text_with_db, MAX_XMLTV_TEXT_BYTES,
+    };
+
+    const SAMPLE_XMLTV: &str = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        r#"<tv><channel id="news.one"><display-name>News One</display-name></channel>"#,
+        r#"<programme start="20261215120000 +0000" stop="20261215130000 +0000" channel="news.one">"#,
+        r#"<title>Midday Report</title></programme></tv>"#
+    );
+
+    fn temp_dir(label: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("sv_epg_{label}_{}_{}", std::process::id(), nanos));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    fn encode_gzip_stored(data: &[u8]) -> Vec<u8> {
+        let mut crc = 0xffff_ffffu32;
+        for &b in data {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xedb8_8320u32 & mask);
+            }
+        }
+        let len = data.len() as u16;
+        let mut out = Vec::with_capacity(23 + data.len());
+        out.extend_from_slice(&[0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xff, 0x01]);
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&(!len).to_le_bytes());
+        out.extend_from_slice(data);
+        out.extend_from_slice(&(!crc).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out
+    }
+
+    #[tokio::test]
+    async fn import_xmltv_text_valid_and_validation_errors() {
+        let root = temp_dir("text");
+        let db = DbHandle::open(root.join("sv.db")).expect("open db");
+        let cancel = PortalCancelToken::new();
+
+        let empty = import_xmltv_text_with_db(&db, "op-1".into(), "   ".into(), None, cancel.clone()).await;
+        assert!(matches!(empty, Err(AppError::Validation { .. })));
+
+        let html = import_xmltv_text_with_db(&db, "op-2".into(), "<html></html>".into(), None, cancel.clone()).await;
+        assert!(matches!(html, Err(AppError::Validation { .. })));
+
+        let bad_xml = import_xmltv_text_with_db(&db, "op-3".into(), "<tv><channel id=\"a\"></tv>".into(), None, cancel.clone()).await;
+        assert!(matches!(bad_xml, Err(AppError::Portal { .. })));
+
+        let too_big = import_xmltv_text_with_db(&db, "op-4".into(), "a".repeat(MAX_XMLTV_TEXT_BYTES + 1), None, cancel.clone()).await;
+        assert!(matches!(too_big, Err(AppError::Validation { .. })));
+
+        let res = import_xmltv_text_with_db(&db, "op-5".into(), SAMPLE_XMLTV.into(), Some("My Guide".into()), cancel.clone())
+            .await
+            .expect("valid xmltv text");
+        assert_eq!((res.total_channels, res.total_programs), (1, 1));
+
+        // Non-XMLTV error must not wipe previously imported XMLTV data
+        let bad_overwrite = import_xmltv_text_with_db(&db, "op-6".into(), "plain text".into(), Some("My Guide".into()), cancel).await;
+        assert!(matches!(bad_overwrite, Err(AppError::Validation { .. })));
+
+        let channels = db.read_epg(|conn| get_epg_channels(conn, 50, 0)).await.expect("channels");
+        assert_eq!(channels.len(), 1);
+        assert_eq!(channels[0].source_url.as_deref(), Some("pasted-xml://my-guide"));
+        let progs = db.get_epg_programs("news.one".into(), None, None, 20).await.expect("progs");
+        assert_eq!(progs.len(), 1);
+        assert_eq!(progs[0].title, "Midday Report");
+
+        let _ = db.drain_and_shutdown(Duration::from_secs(2)).await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn import_xmltv_file_supports_plain_xml_and_gzip() {
+        let root = temp_dir("file");
+        let db = DbHandle::open(root.join("sv.db")).expect("open db");
+        let cancel = PortalCancelToken::new();
+
+        assert!(matches!(import_xmltv_file_with_db(&db, "op-1".into(), " ".into(), cancel.clone()).await, Err(AppError::Validation { .. })));
+        let missing = root.join("missing.xml").to_string_lossy().into_owned();
+        assert!(matches!(import_xmltv_file_with_db(&db, "op-2".into(), missing, cancel.clone()).await, Err(AppError::Io { .. })));
+
+        let empty_path = root.join("empty.xml");
+        std::fs::write(&empty_path, b"").expect("write empty");
+        assert!(matches!(
+            import_xmltv_file_with_db(&db, "op-3".into(), empty_path.to_string_lossy().into_owned(), cancel.clone()).await,
+            Err(AppError::Validation { .. })
+        ));
+
+        let xml_path = root.join("guide.xml");
+        std::fs::write(&xml_path, SAMPLE_XMLTV).expect("write xml");
+        let res_plain = import_xmltv_file_with_db(&db, "op-4".into(), xml_path.to_string_lossy().into_owned(), cancel.clone())
+            .await
+            .expect("plain xml import");
+        assert_eq!((res_plain.total_channels, res_plain.total_programs), (1, 1));
+
+        let gz_path = root.join("guide.xml.gz");
+        std::fs::write(&gz_path, encode_gzip_stored(SAMPLE_XMLTV.as_bytes())).expect("write gz");
+        let res_gz = import_xmltv_file_with_db(&db, "op-5".into(), gz_path.to_string_lossy().into_owned(), cancel)
+            .await
+            .expect("gz xml import");
+        assert_eq!((res_gz.total_channels, res_gz.total_programs), (1, 1));
+
+        let channels = db.read_epg(|conn| get_epg_channels(conn, 50, 0)).await.expect("channels");
+        assert_eq!(channels.len(), 1);
+        assert!(channels[0].source_url.as_deref().unwrap_or("").starts_with("local-file://"));
+
+        let _ = db.drain_and_shutdown(Duration::from_secs(2)).await;
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

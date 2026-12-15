@@ -141,4 +141,63 @@ describe('SettingsPage', () => {
             );
         });
     });
+
+    it('renders allowPrivateNetworkDvr toggle in Playback and EpgImportControls in EPG section', async () => {
+        const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'get_settings') {
+                return DEFAULT_SETTINGS;
+            }
+            if (cmd === 'media_tools_status') {
+                return {
+                    nM3u8dlRe: { kind: 'n-m3u8dl-re', available: true, source: 'path' },
+                    ffmpeg: { kind: 'ffmpeg', available: true, source: 'path' },
+                };
+            }
+            if (cmd === 'update_settings') {
+                return args?.settings as Settings;
+            }
+            if (cmd === 'import_xmltv_text') {
+                return { totalChannels: 1, totalPrograms: 2 };
+            }
+            return undefined;
+        });
+        setTauriInvokeDriver({ invoke: invokeMock as never });
+
+        render(<SettingsPage />);
+
+        // Playback -> allowPrivateNetworkDvr toggle
+        fireEvent.click(screen.getByRole('button', { name: 'Playback' }));
+        const dvrSwitch = await screen.findByRole('switch', {
+            name: 'Allow DVR on local/private network streams',
+        });
+        expect(dvrSwitch).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(dvrSwitch);
+        expect(dvrSwitch).toHaveAttribute('aria-checked', 'true');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+        await waitFor(() => {
+            expect(invokeMock).toHaveBeenCalledWith(
+                'update_settings',
+                expect.objectContaining({
+                    settings: expect.objectContaining({ allowPrivateNetworkDvr: true }),
+                })
+            );
+        });
+
+        // EPG -> EpgImportControls compact Paste XML
+        fireEvent.click(screen.getByRole('button', { name: 'EPG' }));
+        fireEvent.click(await screen.findByRole('radio', { name: 'Paste XML' }));
+        const xmlArea = screen.getByLabelText('XMLTV content');
+        fireEvent.change(xmlArea, { target: { value: '<tv><channel id="1"/></tv>' } });
+        fireEvent.click(screen.getByRole('button', { name: 'EPG import' }));
+
+        await waitFor(() => {
+            expect(invokeMock).toHaveBeenCalledWith(
+                'import_xmltv_text',
+                expect.objectContaining({
+                    text: '<tv><channel id="1"/></tv>',
+                })
+            );
+        });
+    });
 });

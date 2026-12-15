@@ -1,18 +1,12 @@
-import { Link2, RefreshCw } from 'lucide-react';
+import { Link2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, SegmentedControl, StateView } from '../../components/ui';
-import {
-    cancelDbOperation,
-    getEpgPrograms,
-    importXmltv,
-    onDbOperationProgress,
-} from '../../ipc/tauriBridge';
+import { getEpgPrograms } from '../../ipc/tauriBridge';
 import {
     useParentalStore,
     useSettingsStore,
     useSourcesStore,
-    useToastStore,
 } from '../../state';
 import type { EpgProgram, EpgViewMode } from '../../types';
 import {
@@ -22,6 +16,7 @@ import {
     loadPlaylistLiveChannels,
     type LiveChannelItem,
 } from '../live/types';
+import { EpgImportControls } from './EpgImportControls';
 import { EpgListView } from './EpgListView';
 import { EpgMappingDialog } from './EpgMappingDialog';
 import { EpgTimeline } from './EpgTimeline';
@@ -46,15 +41,11 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
     const playlists = useSourcesStore((s) => s.playlists);
     const activePlaylistId = useSourcesStore((s) => s.activePlaylistId);
     const parentalActive = useParentalStore((s) => s.status?.active ?? false);
-    const pushToast = useToastStore((s) => s.pushToast);
 
     const [viewMode, setViewMode] = useState<EpgViewMode>(settings.epgViewMode);
     const [offsetMinutes, setOffsetMinutes] = useState<number>(
         clampEpgOffsetMinutes(settings.epgOffsetMinutes)
     );
-    const [xmltvUrl, setXmltvUrl] = useState<string>(settings.epgUrl[0] ?? '');
-    const [importingOpId, setImportingOpId] = useState<string | null>(null);
-    const [importProgressText, setImportProgressText] = useState<string>('');
     const [channelFilter, setChannelFilter] = useState('');
     const [onlyWithEpg, setOnlyWithEpg] = useState(false);
     const [selectedChannel, setSelectedChannel] = useState<LiveChannelItem | null>(null);
@@ -212,53 +203,10 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
         };
     }, [matchingChannels, epgReloadToken]);
 
-    useEffect(() => {
-        if (!importingOpId) {
-            return;
-        }
-        let unlisten: (() => void) | undefined;
-        void onDbOperationProgress((evt) => {
-            if (evt.operationId === importingOpId) {
-                setImportProgressText(`${evt.phase} (${evt.processed})`);
-            }
-        }).then((fn) => {
-            unlisten = fn;
-        });
-        return () => {
-            unlisten?.();
-        };
-    }, [importingOpId]);
-
     const handleOffsetChange = async (nextRaw: number) => {
         const clamped = clampEpgOffsetMinutes(nextRaw);
         setOffsetMinutes(clamped);
         await saveSettings({ ...settings, epgOffsetMinutes: clamped }).catch(() => undefined);
-    };
-
-    const handleImportXmltv = async () => {
-        const trimmed = xmltvUrl.trim();
-        if (!trimmed) {
-            return;
-        }
-        const opId = `xmltv:${Date.now()}`;
-        setImportingOpId(opId);
-        setImportProgressText(t('LOADING'));
-        try {
-            const res = await importXmltv(trimmed, opId);
-            setEpgReloadToken((n) => n + 1);
-            pushToast({
-                message: `${res.totalChannels} / ${res.totalPrograms}`,
-                variant: 'success',
-            });
-        } catch (err) {
-            pushToast({
-                message: err instanceof Error ? err.message : String(err),
-                variant: 'danger',
-            });
-        } finally {
-            setImportingOpId(null);
-            setImportProgressText('');
-        }
     };
 
     const selectedKey = selectedChannel
@@ -319,7 +267,7 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
                 </div>
             </header>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-start gap-2">
                 <input
                     type="search"
                     value={channelFilter}
@@ -339,41 +287,13 @@ export function EpgPage({ channels: providedChannels, onPlayCatchup }: EpgPagePr
                     <span>{t('EPG.GUIDE.ONLY_WITH_EPG')}</span>
                 </label>
 
-                <div className="flex-1 min-w-[220px] flex items-center gap-2">
-                    <input
-                        type="url"
-                        value={xmltvUrl}
-                        onChange={(e) => setXmltvUrl(e.target.value)}
-                        placeholder="https://example.invalid/guide.xml"
-                        aria-label={t('SETTINGS.EPG_SOURCES')}
-                        className="flex-1 h-9 px-3 rounded-[var(--app-radius-md)] border border-[var(--app-line-strong)] bg-[var(--app-content-bg)] text-[length:var(--app-text-sm)] text-[var(--app-heading-color)]"
+                <div className="flex-1 min-w-[260px]">
+                    <EpgImportControls
+                        initialUrl={settings.epgUrl[0] ?? ''}
+                        onImported={() => setEpgReloadToken((n) => n + 1)}
                     />
-                    {importingOpId ? (
-                        <Button
-                            variant="danger"
-                            size="sm"
-                            onClick={() => void cancelDbOperation(importingOpId)}
-                        >
-                            {t('EPG.CANCEL_IMPORT')}
-                        </Button>
-                    ) : (
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-                            onClick={() => void handleImportXmltv()}
-                        >
-                            {t('EPG.IMPORT_PROGRESS')}
-                        </Button>
-                    )}
                 </div>
             </div>
-
-            {importProgressText ? (
-                <div className="text-[length:var(--app-text-xs)] text-[var(--app-muted-color)]">
-                    {importProgressText}
-                </div>
-            ) : null}
 
             <div className="flex-1 min-h-0">
                 {!settings.epgEnabled ? (

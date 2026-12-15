@@ -290,4 +290,65 @@ describe('EPG views & ProgramDetailDialog', () => {
             expect(programFetchCount).toBe(4);
         });
     });
+
+    it('imports XMLTV from local file path and pasted XML text via EpgImportControls', async () => {
+        const invokeMock = vi.fn(async (cmd: string) => {
+            if (cmd === 'get_epg_programs') {
+                return samplePrograms;
+            }
+            if (cmd === 'import_xmltv_file' || cmd === 'import_xmltv_text') {
+                return { totalChannels: 3, totalPrograms: 12 };
+            }
+            return null;
+        });
+        setTauriInvokeDriver({
+            invoke: invokeMock as <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>,
+        });
+
+        render(<EpgPage channels={[SAMPLE_CHANNEL]} />);
+
+        await waitFor(() => {
+            expect(screen.getByText('Evening Headlines')).toBeInTheDocument();
+        });
+
+        // Switch to Local file mode
+        fireEvent.click(screen.getByRole('radio', { name: 'Local file' }));
+        // Browse button is guarded safely when __TAURI_INTERNALS__ is absent
+        fireEvent.click(screen.getByRole('button', { name: 'Browse files' }));
+
+        fireEvent.change(screen.getByLabelText('XMLTV file path'), {
+            target: { value: 'C:\\Guides\\guide.xml' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'EPG import' }));
+        await waitFor(() => {
+            expect(invokeMock).toHaveBeenCalledWith(
+                'import_xmltv_file',
+                expect.objectContaining({
+                    filePath: 'C:\\Guides\\guide.xml',
+                    operationId: expect.any(String),
+                })
+            );
+        });
+
+        // Switch to Paste XML mode
+        fireEvent.click(screen.getByRole('radio', { name: 'Paste XML' }));
+        const xmlArea = screen.getByLabelText('XMLTV content');
+        expect(xmlArea).toHaveAttribute('data-selectable', 'true');
+        fireEvent.change(screen.getByLabelText('Source label (optional)'), {
+            target: { value: 'Custom Guide' },
+        });
+        fireEvent.change(xmlArea, { target: { value: '<tv></tv>' } });
+        fireEvent.click(screen.getByRole('button', { name: 'EPG import' }));
+
+        await waitFor(() => {
+            expect(invokeMock).toHaveBeenCalledWith(
+                'import_xmltv_text',
+                expect.objectContaining({
+                    text: '<tv></tv>',
+                    sourceLabel: 'Custom Guide',
+                    operationId: expect.any(String),
+                })
+            );
+        });
+    });
 });

@@ -123,6 +123,19 @@ export const importXmltv = (
 ): Promise<XmltvImportResult> =>
     tauriInvoke<XmltvImportResult>('import_xmltv', { url, operationId });
 
+export const importXmltvText = (
+    text: string,
+    sourceLabel?: string,
+    operationId?: string
+): Promise<XmltvImportResult> =>
+    tauriInvoke<XmltvImportResult>('import_xmltv_text', { text, sourceLabel, operationId });
+
+export const importXmltvFile = (
+    filePath: string,
+    operationId?: string
+): Promise<XmltvImportResult> =>
+    tauriInvoke<XmltvImportResult>('import_xmltv_file', { filePath, operationId });
+
 export const getEpgChannels = (params?: {
     limit?: number;
     offset?: number;

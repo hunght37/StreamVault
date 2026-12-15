@@ -120,11 +120,48 @@ impl From<DvrScheduleInput> for DvrScheduleRequest {
     }
 }
 
+async fn validate_dvr_urls(
+    state: &AppState,
+    primary: &str,
+    fallback: Option<&str>,
+) -> Result<(), AppError> {
+    let primary_url = primary.to_string();
+    let primary_policy = state.dvr_url_safety_policy_for(&primary_url);
+    let primary_res = tokio::task::spawn_blocking(move || {
+        sv_media::validate_dvr_stream_url(&primary_url, &primary_policy)
+    })
+    .await
+    .map_err(|e| AppError::internal(format!("DVR URL check failed: {e}")))?;
+
+    if primary_res.is_ok() {
+        return Ok(());
+    }
+    if let Some(fb) = fallback.map(str::trim).filter(|s| !s.is_empty()) {
+        let fb_url = fb.to_string();
+        let fb_policy = state.dvr_url_safety_policy_for(&fb_url);
+        let fb_res = tokio::task::spawn_blocking(move || {
+            sv_media::validate_dvr_stream_url(&fb_url, &fb_policy)
+        })
+        .await
+        .map_err(|e| AppError::internal(format!("DVR fallback URL check failed: {e}")))?;
+        if fb_res.is_ok() {
+            return Ok(());
+        }
+    }
+    primary_res.map(|_| ())
+}
+
 #[tauri::command]
 pub async fn dvr_start_manual(
     state: State<'_, AppState>,
     input: DvrStartManualInput,
 ) -> Result<RecordingItem, AppError> {
+    validate_dvr_urls(
+        &state,
+        &input.stream_url,
+        input.fallback_stream_url.as_deref(),
+    )
+    .await?;
     state.dvr_manager.start_manual(input.into()).await
 }
 
@@ -141,6 +178,9 @@ pub async fn dvr_schedule(
     state: State<'_, AppState>,
     input: DvrScheduleInput,
 ) -> Result<RecordingItem, AppError> {
+    if let DvrSource::M3u { ref stream_url, .. } = input.source {
+        validate_dvr_urls(&state, stream_url, None).await?;
+    }
     state.dvr_scheduler.schedule(input.into()).await
 }
 

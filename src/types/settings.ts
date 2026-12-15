@@ -70,6 +70,7 @@ export interface Settings {
     trustedPrivateNetworkEpgUrls: string[];
     trustedInsecureTlsHosts: string[];
     portalConnectivityGuard: boolean;
+    allowPrivateNetworkDvr: boolean;
     parentalLockEnabled: boolean;
     parentalLockRelockMinutes: number;
     ageRatingCountry?: string;

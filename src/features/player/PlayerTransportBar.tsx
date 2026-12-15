@@ -1,11 +1,15 @@
 import {
     Activity,
+    ArrowLeft,
+    LayoutDashboard,
     List,
     Maximize2,
     Minimize2,
     Pause,
     Play,
+    Radio,
     Sliders,
+    Square,
     Subtitles,
     Volume2,
     VolumeX,
@@ -27,11 +31,15 @@ export interface PlayerTransportBarProps {
     positionSeconds: number;
     durationSeconds: number;
     isFullscreen?: boolean;
+    isRecording?: boolean;
     openPanel: PlayerOverlayPanel;
     onTogglePanel: (panel: Exclude<PlayerOverlayPanel, null>) => void;
     onCommand: (cmd: MpvCommand) => void;
     onToggleFullscreen?: () => void;
+    onToggleRecord?: () => void;
     onOpenChannelDrawer?: () => void;
+    onBack?: () => void;
+    onBackToOverview?: () => void;
     onClose?: () => void;
     showVolumeSlider?: boolean;
 }
@@ -45,11 +53,15 @@ export function PlayerTransportBar({
     positionSeconds,
     durationSeconds,
     isFullscreen = false,
+    isRecording = false,
     openPanel,
     onTogglePanel,
     onCommand,
     onToggleFullscreen,
+    onToggleRecord,
     onOpenChannelDrawer,
+    onBack,
+    onBackToOverview,
     onClose,
     showVolumeSlider = true,
 }: PlayerTransportBarProps) {
@@ -83,8 +95,30 @@ export function PlayerTransportBar({
                 </div>
             ) : null}
 
-            <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                    {onBack ? (
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t('EMBEDDED_MPV.PLAYER.BACK')}
+                            title={t('EMBEDDED_MPV.PLAYER.BACK')}
+                            onClick={onBack}
+                        >
+                            <ArrowLeft className="w-4 h-4" />
+                        </Button>
+                    ) : null}
+                    {onBackToOverview ? (
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t('EMBEDDED_MPV.PLAYER.BACK_TO_OVERVIEW')}
+                            title={t('EMBEDDED_MPV.PLAYER.BACK_TO_OVERVIEW')}
+                            onClick={onBackToOverview}
+                        >
+                            <LayoutDashboard className="w-4 h-4" />
+                        </Button>
+                    ) : null}
                     <Button
                         variant="ghost"
                         size="icon"
@@ -157,6 +191,30 @@ export function PlayerTransportBar({
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                    {onToggleRecord ? (
+                        <Button
+                            variant={isRecording ? 'danger' : 'ghost'}
+                            size="icon"
+                            aria-label={
+                                isRecording
+                                    ? t('EMBEDDED_MPV.PLAYER.STOP_RECORDING')
+                                    : t('EMBEDDED_MPV.PLAYER.RECORD')
+                            }
+                            aria-pressed={isRecording}
+                            title={
+                                isRecording
+                                    ? t('EMBEDDED_MPV.PLAYER.STOP_RECORDING')
+                                    : t('EMBEDDED_MPV.PLAYER.RECORD')
+                            }
+                            onClick={onToggleRecord}
+                        >
+                            {isRecording ? (
+                                <Square className="w-4 h-4 fill-current" />
+                            ) : (
+                                <Radio className="w-4 h-4" />
+                            )}
+                        </Button>
+                    ) : null}
                     <Button
                         variant={openPanel === 'tracks' ? 'primary' : 'ghost'}
                         size="icon"

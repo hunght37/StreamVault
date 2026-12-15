@@ -1,139 +1,48 @@
-import { ShieldAlert, X } from 'lucide-react';
+import {
+    ArrowLeft,
+    LayoutDashboard,
+    Maximize2,
+    Minimize2,
+    Radio,
+    ShieldAlert,
+    Square,
+    X,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, StateView } from '../../components/ui';
 import { getShakaProxyUrl } from '../../ipc/tauriBridge';
 import { usePlayerStore } from '../../state';
 import type { PlaybackTarget } from '../../types';
-import { mergeTargetHeaders } from './playerHelpers';
+import {
+    createLoopbackRequestFilter,
+    mergeTargetHeaders,
+    type ShakaNetworkingEngineLike,
+    type ShakaRequestLike,
+} from './playerHelpers';
 
 export interface ShakaClearKeyPlayerProps {
     target: PlaybackTarget;
+    isFullscreen?: boolean;
+    isRecording?: boolean;
+    onToggleFullscreen?: () => void;
+    onToggleRecord?: () => void;
+    onBack?: () => void;
+    onBackToOverview?: () => void;
     onTimeUpdate?: (positionSeconds: number, durationSeconds?: number) => void;
     onEnded?: () => void;
     onPlaybackError?: (message: string) => void;
     onClose: () => void;
 }
 
-interface ShakaRequestLike {
-    uris?: string[];
-}
-
-interface ShakaNetworkingEngineLike {
-    registerRequestFilter?: (
-        filter: (type: unknown, request: ShakaRequestLike) => Promise<void> | void
-    ) => void;
-    unregisterRequestFilter?: (
-        filter: (type: unknown, request: ShakaRequestLike) => Promise<void> | void
-    ) => void;
-}
-
-function createLoopbackRequestFilter(
-    proxiedUrl: string,
-    fallbackUpstreamUrl: string,
-    headers: Record<string, string> | undefined
-): ((type: unknown, request: ShakaRequestLike) => Promise<void>) | null {
-    let proxyUrlObj: URL;
-    try {
-        proxyUrlObj = new URL(proxiedUrl);
-    } catch {
-        return null;
-    }
-    const hasProxyQuery =
-        proxyUrlObj.searchParams.has('url') &&
-        (proxyUrlObj.pathname === '/stream' ||
-            proxyUrlObj.searchParams.has('token'));
-    if (!hasProxyQuery) {
-        return null;
-    }
-
-    const proxyOrigin = proxyUrlObj.origin;
-    const proxyPathname = proxyUrlObj.pathname;
-    const proxyToken = proxyUrlObj.searchParams.get('token');
-    const upstreamBaseUrl =
-        proxyUrlObj.searchParams.get('url') || fallbackUpstreamUrl;
-    const proxyCache = new Map<string, string>([[upstreamBaseUrl, proxiedUrl]]);
-
-    const rewriteUri = async (rawUri: string): Promise<string> => {
-        if (!rawUri || rawUri.startsWith('data:') || rawUri.startsWith('blob:')) {
-            return rawUri;
-        }
-        let parsed: URL;
-        try {
-            parsed = new URL(rawUri, proxiedUrl);
-        } catch {
-            return rawUri;
-        }
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-            return rawUri;
-        }
-
-        let resolvedUpstream: string;
-        if (parsed.origin === proxyOrigin) {
-            if (
-                parsed.pathname === proxyPathname &&
-                parsed.searchParams.has('url')
-            ) {
-                if (proxyToken && !parsed.searchParams.get('token')) {
-                    parsed.searchParams.set('token', proxyToken);
-                    return parsed.toString();
-                }
-                return rawUri;
-            }
-            const relPath =
-                parsed.pathname.replace(/^\/+/u, '') +
-                parsed.search +
-                parsed.hash;
-            try {
-                resolvedUpstream = new URL(relPath, upstreamBaseUrl).toString();
-            } catch {
-                return rawUri;
-            }
-        } else {
-            resolvedUpstream = parsed.toString();
-        }
-
-        const cached = proxyCache.get(resolvedUpstream);
-        if (cached) {
-            return cached;
-        }
-
-        if (headers && Object.keys(headers).length > 0) {
-            try {
-                const candidate = await getShakaProxyUrl(resolvedUpstream, headers);
-                const parsedCandidate = new URL(candidate);
-                if (parsedCandidate.searchParams.get('url') === resolvedUpstream) {
-                    proxyCache.set(resolvedUpstream, candidate);
-                    return candidate;
-                }
-            } catch {
-                // Fall back to synchronous token-preserving proxy URL
-            }
-        }
-
-        const next = new URL(proxiedUrl);
-        next.search = '';
-        next.searchParams.set('url', resolvedUpstream);
-        if (proxyToken) {
-            next.searchParams.set('token', proxyToken);
-        }
-        const built = next.toString();
-        proxyCache.set(resolvedUpstream, built);
-        return built;
-    };
-
-    return async (_type: unknown, request: ShakaRequestLike) => {
-        if (!Array.isArray(request?.uris) || request.uris.length === 0) {
-            return;
-        }
-        request.uris = await Promise.all(
-            request.uris.map((uri) => rewriteUri(uri))
-        );
-    };
-}
-
 export function ShakaClearKeyPlayer({
     target,
+    isFullscreen = false,
+    isRecording = false,
+    onToggleFullscreen,
+    onToggleRecord,
+    onBack,
+    onBackToOverview,
     onTimeUpdate,
     onEnded,
     onPlaybackError,
@@ -262,13 +171,35 @@ export function ShakaClearKeyPlayer({
             className="sv-video-stage relative w-full h-full flex flex-col bg-black select-none"
         >
             <header
-                className="sv-no-drag flex items-center justify-between px-4 py-2 border-b border-white/10"
+                className="sv-no-drag flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-white/10"
                 style={{
                     backgroundColor: 'var(--pc-surface)',
                     color: 'var(--pc-text)',
                 }}
             >
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                    {onBack ? (
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t('EMBEDDED_MPV.PLAYER.BACK')}
+                            title={t('EMBEDDED_MPV.PLAYER.BACK')}
+                            onClick={onBack}
+                        >
+                            <ArrowLeft className="w-4 h-4" />
+                        </Button>
+                    ) : null}
+                    {onBackToOverview ? (
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t('EMBEDDED_MPV.PLAYER.BACK_TO_OVERVIEW')}
+                            title={t('EMBEDDED_MPV.PLAYER.BACK_TO_OVERVIEW')}
+                            onClick={onBackToOverview}
+                        >
+                            <LayoutDashboard className="w-4 h-4" />
+                        </Button>
+                    ) : null}
                     <span className="text-[length:var(--app-text-sm)] font-semibold truncate">
                         {target.title}
                     </span>
@@ -278,14 +209,58 @@ export function ShakaClearKeyPlayer({
                         </span>
                     ) : null}
                 </div>
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('CLOSE')}
-                    onClick={onClose}
-                >
-                    <X className="w-4 h-4" />
-                </Button>
+                <div className="flex items-center gap-1 shrink-0">
+                    {onToggleRecord ? (
+                        <Button
+                            variant={isRecording ? 'danger' : 'ghost'}
+                            size="icon"
+                            aria-label={
+                                isRecording
+                                    ? t('EMBEDDED_MPV.PLAYER.STOP_RECORDING')
+                                    : t('EMBEDDED_MPV.PLAYER.RECORD')
+                            }
+                            aria-pressed={isRecording}
+                            title={
+                                isRecording
+                                    ? t('EMBEDDED_MPV.PLAYER.STOP_RECORDING')
+                                    : t('EMBEDDED_MPV.PLAYER.RECORD')
+                            }
+                            onClick={onToggleRecord}
+                        >
+                            {isRecording ? (
+                                <Square className="w-4 h-4 fill-current" />
+                            ) : (
+                                <Radio className="w-4 h-4" />
+                            )}
+                        </Button>
+                    ) : null}
+                    {onToggleFullscreen ? (
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={
+                                isFullscreen
+                                    ? t('EMBEDDED_MPV.PLAYER.EXIT_FULLSCREEN')
+                                    : t('EMBEDDED_MPV.PLAYER.ENTER_FULLSCREEN')
+                            }
+                            onClick={onToggleFullscreen}
+                        >
+                            {isFullscreen ? (
+                                <Minimize2 className="w-4 h-4" />
+                            ) : (
+                                <Maximize2 className="w-4 h-4" />
+                            )}
+                        </Button>
+                    ) : null}
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t('CLOSE')}
+                        onClick={onClose}
+                    >
+                        <X className="w-4 h-4" />
+                    </Button>
+                </div>
             </header>
 
             <div className="relative flex-1 min-h-0 flex items-center justify-center bg-black">

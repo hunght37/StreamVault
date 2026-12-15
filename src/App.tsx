@@ -213,6 +213,14 @@ export function App({ renderRouteView }: AppProps) {
                 }),
                 onDvrStatus((evt) => {
                     useDvrStore.getState().applyStatusEvent(evt);
+                    if (evt.status === 'failed') {
+                        useToastStore.getState().pushToast({
+                            message:
+                                evt.errorMessage ||
+                                tRef.current('RECORDINGS.STATUS.FAILED'),
+                            variant: 'danger',
+                        });
+                    }
                 }),
                 onRemoteCommand((cmd) => {
                     handleRemoteCommand(cmd);

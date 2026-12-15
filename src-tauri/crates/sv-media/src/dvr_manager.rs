@@ -16,6 +16,8 @@ use crate::dvr_capture::{enrich_programs_json, execute_capture, validate_dvr_str
 use crate::file_reservation::reserve_recording_path;
 use crate::reqwest_transfer::TransferCancelSignal;
 
+pub type UrlPolicyResolver = Arc<dyn Fn(&str) -> UrlSafetyPolicy + Send + Sync>;
+
 struct ActiveRecording {
     cancel: TransferCancelSignal,
     done: Arc<Notify>,
@@ -27,6 +29,7 @@ pub struct DvrManager {
     default_dir: RwLock<PathBuf>,
     tools: RwLock<MediaToolSettings>,
     url_policy: RwLock<UrlSafetyPolicy>,
+    url_policy_resolver: RwLock<Option<UrlPolicyResolver>>,
     emit_status: Arc<dyn Fn(DvrStatusEvent) + Send + Sync>,
     active: Arc<Mutex<HashMap<i64, ActiveRecording>>>,
 }
@@ -44,6 +47,7 @@ impl DvrManager {
             default_dir: RwLock::new(default_dir),
             tools: RwLock::new(tools),
             url_policy: RwLock::new(url_policy),
+            url_policy_resolver: RwLock::new(None),
             emit_status,
             active: Arc::new(Mutex::new(HashMap::new())),
         })
@@ -67,11 +71,29 @@ impl DvrManager {
         }
     }
 
+    pub fn set_url_policy_resolver(&self, resolver: Option<UrlPolicyResolver>) {
+        if let Ok(mut g) = self.url_policy_resolver.write() {
+            *g = resolver;
+        }
+    }
+
+    pub fn policy_for(&self, raw_url: &str) -> UrlSafetyPolicy {
+        let base = self.current_policy();
+        if base.allow_private_networks {
+            return UrlSafetyPolicy::allow_private();
+        }
+        if let Ok(guard) = self.url_policy_resolver.read() {
+            if let Some(ref resolver) = *guard {
+                return resolver(raw_url);
+            }
+        }
+        base
+    }
+
     pub async fn start_manual(
         self: &Arc<Self>,
         req: DvrStartManualRequest,
     ) -> Result<RecordingItem, AppError> {
-        let policy = self.current_policy();
         let dir = req.recording_directory.clone().unwrap_or_else(|| self.current_dir());
         let file_path =
             reserve_recording_path(&dir, &req.channel_name, req.program_title.as_deref(), "ts")?;
@@ -131,7 +153,6 @@ impl DvrManager {
             req.headers,
             req.drm,
             file_path,
-            policy,
         );
         Ok(inserted)
     }
@@ -165,8 +186,7 @@ impl DvrManager {
             .await
             .map_err(|e| AppError::database(e.to_string()))?;
 
-        let policy = self.current_policy();
-        self.spawn_capture_task(row, stream_url, None, headers, drm, file_path.clone(), policy);
+        self.spawn_capture_task(row, stream_url, None, headers, drm, file_path.clone());
         Ok(file_path)
     }
 
@@ -225,7 +245,6 @@ impl DvrManager {
         headers: Option<BTreeMap<String, String>>,
         drm: Option<ChannelDrm>,
         output_path: PathBuf,
-        policy: UrlSafetyPolicy,
     ) {
         let id = row.id;
         let cancel = TransferCancelSignal::new();
@@ -239,13 +258,14 @@ impl DvrManager {
         let mgr = Arc::clone(self);
         tokio::spawn(async move {
             let tools = mgr.tools.read().map(|g| g.clone()).unwrap_or_default();
+            let primary_policy = mgr.policy_for(&stream_url);
             let mut result = execute_capture(
                 &stream_url,
                 headers.clone(),
                 drm.clone(),
                 &output_path,
                 &tools,
-                policy,
+                primary_policy,
                 &cancel,
             )
             .await;
@@ -261,10 +281,11 @@ impl DvrManager {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                 {
-                    result = match validate_dvr_stream_url(fb, &policy) {
+                    let fb_policy = mgr.policy_for(fb);
+                    result = match validate_dvr_stream_url(fb, &fb_policy) {
                         Ok(_) => {
                             let _ = std::fs::remove_file(&output_path);
-                            execute_capture(fb, headers, drm, &output_path, &tools, policy, &cancel)
+                            execute_capture(fb, headers, drm, &output_path, &tools, fb_policy, &cancel)
                                 .await
                         }
                         Err(err) => Err(err),

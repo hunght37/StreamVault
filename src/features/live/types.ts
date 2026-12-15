@@ -45,21 +45,32 @@ export function buildXtreamLiveStreamUrl(
     return `${base}/live/${user}/${pass}/${xtreamId}.${format}`;
 }
 
+function buildInheritedHeaders(
+    playlist: Playlist,
+    http?: Channel['http']
+): Record<string, string> | undefined {
+    const headers: Record<string, string> = {};
+    const userAgent = http?.['user-agent']?.trim() || playlist.userAgent?.trim();
+    const referrer = http?.referrer?.trim() || playlist.referrer?.trim();
+    const origin = http?.origin?.trim() || playlist.origin?.trim();
+    if (userAgent) {
+        headers['User-Agent'] = userAgent;
+    }
+    if (referrer) {
+        headers.Referer = referrer;
+    }
+    if (origin) {
+        headers.Origin = origin;
+    }
+    return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
 export function m3uChannelToLiveItem(
     raw: Channel,
     playlist: Playlist,
     index: number
 ): LiveChannelItem {
-    const headers: Record<string, string> = {};
-    if (raw.http?.['user-agent']) {
-        headers['User-Agent'] = raw.http['user-agent'];
-    }
-    if (raw.http?.referrer) {
-        headers.Referer = raw.http.referrer;
-    }
-    if (raw.http?.origin) {
-        headers.Origin = raw.http.origin;
-    }
+    const headers = buildInheritedHeaders(playlist, raw.http);
     const isRadio =
         raw.radio?.toLowerCase() === 'true' ||
         raw.radio === '1' ||
@@ -78,7 +89,7 @@ export function m3uChannelToLiveItem(
         epgChannelId: raw.tvg?.id?.trim() || raw.tvg?.name?.trim() || raw.name,
         isRadio,
         catchupDays: getM3uArchiveDays(raw),
-        headers: Object.keys(headers).length > 0 ? headers : undefined,
+        headers,
         drm: raw.drm,
         rawChannel: raw,
     };
@@ -110,6 +121,7 @@ export function contentRowToLiveItem(
         epgChannelId: row.epgChannelId?.trim() || row.title,
         isRadio: categoryName.toLowerCase().includes('radio'),
         catchupDays: row.tvArchive ? row.tvArchiveDuration ?? 1 : 0,
+        headers: buildInheritedHeaders(playlist),
     };
 }
 

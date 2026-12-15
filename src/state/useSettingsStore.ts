@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
     trustedPrivateNetworkEpgUrls: [],
     trustedInsecureTlsHosts: [],
     portalConnectivityGuard: true,
+    allowPrivateNetworkDvr: false,
     parentalLockEnabled: false,
     parentalLockRelockMinutes: 15,
     tmdb: { enabled: false },

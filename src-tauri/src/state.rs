@@ -119,9 +119,10 @@ impl AppState {
             db.clone(),
             recording_dir,
             tools,
-            UrlSafetyPolicy::strict(),
+            dvr_base_policy(&settings),
             dvr_emit,
         );
+        dvr_manager.set_url_policy_resolver(Some(build_dvr_url_policy_resolver(&settings)));
         let dvr_scheduler =
             DvrScheduler::new(db.clone(), Arc::clone(&dvr_manager), Some(resolver.clone()));
 
@@ -222,6 +223,11 @@ impl AppState {
         }
     }
 
+    pub fn dvr_url_safety_policy_for(&self, raw_url: &str) -> UrlSafetyPolicy {
+        let settings = self.current_settings();
+        dvr_url_safety_policy_for_settings(&settings, raw_url)
+    }
+
     pub fn apply_settings_side_effects(&self, settings: &Settings) {
         if let Ok(mut g) = self.settings.write() {
             *g = settings.clone();
@@ -234,6 +240,9 @@ impl AppState {
         self.dvr_manager.update_tools(tools);
         self.dvr_manager
             .update_recording_dir(resolve_recording_dir(&self.app_data_dir, settings));
+        self.dvr_manager.update_url_policy(dvr_base_policy(settings));
+        self.dvr_manager
+            .set_url_policy_resolver(Some(build_dvr_url_policy_resolver(settings)));
         self.sync_parental_lock();
     }
 
@@ -340,6 +349,27 @@ fn resolve_recording_dir(app_data_dir: &Path, settings: &Settings) -> PathBuf {
         .unwrap_or_else(|| app_data_dir.join("recordings"))
 }
 
+pub fn dvr_url_safety_policy_for_settings(settings: &Settings, raw_url: &str) -> UrlSafetyPolicy {
+    if settings.allow_private_network_dvr || is_trusted_private_epg_url(settings, raw_url) {
+        UrlSafetyPolicy::allow_private()
+    } else {
+        UrlSafetyPolicy::strict()
+    }
+}
+
+fn dvr_base_policy(settings: &Settings) -> UrlSafetyPolicy {
+    if settings.allow_private_network_dvr {
+        UrlSafetyPolicy::allow_private()
+    } else {
+        UrlSafetyPolicy::strict()
+    }
+}
+
+fn build_dvr_url_policy_resolver(settings: &Settings) -> sv_media::dvr_manager::UrlPolicyResolver {
+    let snapshot = settings.clone();
+    Arc::new(move |raw_url| dvr_url_safety_policy_for_settings(&snapshot, raw_url))
+}
+
 pub fn is_trusted_private_epg_url(settings: &Settings, raw_url: &str) -> bool {
     let trimmed = raw_url.trim();
     if trimmed.is_empty() {
@@ -351,7 +381,7 @@ pub fn is_trusted_private_epg_url(settings: &Settings, raw_url: &str) -> bool {
         if cand.is_empty() {
             return false;
         }
-        if trimmed == cand || trimmed.starts_with(cand) {
+        if trimmed == cand {
             return true;
         }
         match (&parsed_target, Url::parse(cand).ok()) {
@@ -359,4 +389,43 @@ pub fn is_trusted_private_epg_url(settings: &Settings, raw_url: &str) -> bool {
             _ => false,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dvr_url_safety_policy_respects_toggle_and_trusted_list() {
+        let mut settings = Settings::default();
+        assert_eq!(
+            dvr_url_safety_policy_for_settings(&settings, "http://192.168.1.50:8080/live.ts"),
+            UrlSafetyPolicy::strict()
+        );
+
+        settings.trusted_private_network_epg_urls =
+            vec!["http://192.168.1.50:8080/guide.xml".to_string()];
+        assert_eq!(
+            dvr_url_safety_policy_for_settings(&settings, "http://192.168.1.50:8080/live.ts"),
+            UrlSafetyPolicy::allow_private()
+        );
+        assert_eq!(
+            dvr_url_safety_policy_for_settings(&settings, "http://192.168.1.500:8080/live.ts"),
+            UrlSafetyPolicy::strict()
+        );
+        assert_eq!(
+            dvr_url_safety_policy_for_settings(&settings, "http://192.168.1.5:8080/live.ts"),
+            UrlSafetyPolicy::strict()
+        );
+        assert_eq!(
+            dvr_url_safety_policy_for_settings(&settings, "http://192.168.1.99:8080/live.ts"),
+            UrlSafetyPolicy::strict()
+        );
+
+        settings.allow_private_network_dvr = true;
+        assert_eq!(
+            dvr_url_safety_policy_for_settings(&settings, "http://192.168.1.99:8080/live.ts"),
+            UrlSafetyPolicy::allow_private()
+        );
+    }
 }

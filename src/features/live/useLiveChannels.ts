@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-    dvrStartManual,
-    dvrStop,
     getNowPlayingBatch,
     getPlaylist,
     listFavorites,
@@ -16,6 +14,7 @@ import {
     useToastStore,
 } from '../../state';
 import type { EpgNowPlayingEntry, Playlist } from '../../types';
+import { toggleChannelRecording } from './liveRecordingHelper';
 import {
     extractM3uChannelsFromPlaylist,
     isM3uPlaylist,
@@ -23,10 +22,7 @@ import {
     type LiveChannelItem,
 } from './types';
 
-function extractM3uFavoriteKeys(
-    playlist: Playlist,
-    channels: LiveChannelItem[]
-): Set<string> {
+function extractM3uFavoriteKeys(playlist: Playlist, channels: LiveChannelItem[]): Set<string> {
     const rawFavs = Array.isArray(playlist.favorites) ? playlist.favorites : [];
     const tokens = new Set<string>();
     for (const entry of rawFavs) {
@@ -34,21 +30,13 @@ function extractM3uFavoriteKeys(
             tokens.add(entry.trim());
         } else if (entry && typeof entry === 'object') {
             const obj = entry as Record<string, unknown>;
-            if (typeof obj.id === 'string' && obj.id.trim()) {
-                tokens.add(obj.id.trim());
-            }
-            if (typeof obj.url === 'string' && obj.url.trim()) {
-                tokens.add(obj.url.trim());
-            }
+            if (typeof obj.id === 'string' && obj.id.trim()) tokens.add(obj.id.trim());
+            if (typeof obj.url === 'string' && obj.url.trim()) tokens.add(obj.url.trim());
         }
     }
     const matched = new Set<string>();
     for (const ch of channels) {
-        if (
-            tokens.has(ch.id) ||
-            (ch.streamUrl && tokens.has(ch.streamUrl)) ||
-            tokens.has(ch.name)
-        ) {
+        if (tokens.has(ch.id) || (ch.streamUrl && tokens.has(ch.streamUrl)) || tokens.has(ch.name)) {
             matched.add(ch.id);
         }
     }
@@ -212,128 +200,84 @@ export function useLiveChannels(
         const set = new Set<string>();
         for (const rec of recordings) {
             if (rec.status === 'recording') {
-                set.add(rec.channelName);
                 if (rec.sourceItemKey) {
                     set.add(rec.sourceItemKey);
+                }
+                if (rec.streamUrl) {
+                    set.add(rec.streamUrl);
+                }
+                if (!rec.sourceItemKey && !rec.streamUrl) {
+                    set.add(rec.channelName);
                 }
             }
         }
         return set;
     }, [recordings]);
 
+    const updateFavSet = (id: string, add: boolean) => {
+        setFavoriteIds((prev) => {
+            const next = new Set(prev);
+            if (add) next.add(id);
+            else next.delete(id);
+            return next;
+        });
+    };
+
     const handleToggleFavorite = async (ch: LiveChannelItem) => {
         if (typeof ch.contentId === 'number') {
             try {
                 const isFav = await toggleFavorite(ch.contentId, ch.playlistId);
-                setFavoriteIds((prev) => {
-                    const next = new Set(prev);
-                    if (isFav) {
-                        next.add(ch.id);
-                    } else {
-                        next.delete(ch.id);
-                    }
-                    return next;
-                });
+                updateFavSet(ch.id, isFav);
                 return;
             } catch {
                 // Fall back to local toggle below.
             }
         }
-
         const nextIsFav = !favoriteIds.has(ch.id);
-        setFavoriteIds((prev) => {
-            const next = new Set(prev);
-            if (nextIsFav) {
-                next.add(ch.id);
-            } else {
-                next.delete(ch.id);
+        updateFavSet(ch.id, nextIsFav);
+        if (ch.sourceType !== 'm3u') return;
+        try {
+            const cached =
+                hydratedM3uRef.current?._id === ch.playlistId && Array.isArray(hydratedM3uRef.current.items)
+                    ? hydratedM3uRef.current
+                    : activePlaylist?._id === ch.playlistId && Array.isArray(activePlaylist.items)
+                      ? activePlaylist
+                      : await getPlaylist(ch.playlistId);
+            if (cached && Array.isArray(cached.items)) {
+                const existing = Array.isArray(cached.favorites) ? cached.favorites : [];
+                const filtered = existing.filter((entry) => {
+                    if (typeof entry === 'string') {
+                        return entry !== ch.id && entry !== ch.streamUrl && entry !== ch.name;
+                    }
+                    if (entry && typeof entry === 'object') {
+                        const obj = entry as Record<string, unknown>;
+                        return obj.id !== ch.id && obj.url !== ch.streamUrl;
+                    }
+                    return true;
+                });
+                const updated = await updatePlaylist({
+                    ...cached,
+                    favorites: nextIsFav ? [...filtered, ch.id] : filtered,
+                });
+                hydratedM3uRef.current = updated;
+                useSourcesStore.getState().upsertPlaylistLocal(updated);
             }
-            return next;
-        });
-
-        if (ch.sourceType === 'm3u') {
-            try {
-                const cached =
-                    hydratedM3uRef.current?._id === ch.playlistId &&
-                    Array.isArray(hydratedM3uRef.current.items)
-                        ? hydratedM3uRef.current
-                        : activePlaylist?._id === ch.playlistId &&
-                            Array.isArray(activePlaylist.items)
-                          ? activePlaylist
-                          : await getPlaylist(ch.playlistId);
-                if (cached && Array.isArray(cached.items)) {
-                    const existing = Array.isArray(cached.favorites)
-                        ? cached.favorites
-                        : [];
-                    const filtered = existing.filter((entry) => {
-                        if (typeof entry === 'string') {
-                            return (
-                                entry !== ch.id &&
-                                entry !== ch.streamUrl &&
-                                entry !== ch.name
-                            );
-                        }
-                        if (entry && typeof entry === 'object') {
-                            const obj = entry as Record<string, unknown>;
-                            return obj.id !== ch.id && obj.url !== ch.streamUrl;
-                        }
-                        return true;
-                    });
-                    const nextFavorites = nextIsFav
-                        ? [...filtered, ch.id]
-                        : filtered;
-                    const updated = await updatePlaylist({
-                        ...cached,
-                        favorites: nextFavorites,
-                    });
-                    hydratedM3uRef.current = updated;
-                    useSourcesStore.getState().upsertPlaylistLocal(updated);
-                }
-            } catch {
-                // Keep optimistic local toggle if IPC unavailable.
-            }
+        } catch {
+            // Keep optimistic local toggle if IPC unavailable.
         }
     };
 
     const handleToggleRecord = async (ch: LiveChannelItem) => {
-        const activeRec = recordings.find(
-            (r) =>
-                r.status === 'recording' &&
-                (r.sourceItemKey === ch.id || r.channelName === ch.name)
-        );
-        if (activeRec) {
-            try {
-                await dvrStop(activeRec.id);
-                pushToast({ message: t('RECORDINGS.STOP'), variant: 'info' });
-            } catch (err) {
-                pushToast({
-                    message: err instanceof Error ? err.message : String(err),
-                    variant: 'danger',
-                });
-            }
-            return;
-        }
-        try {
-            const rec = await dvrStartManual({
-                streamUrl: ch.streamUrl,
-                headers: ch.headers,
-                drm: ch.drm,
-                channelName: ch.name,
-                channelLogoUrl: ch.logoUrl,
-                playlistId: ch.playlistId,
-                playlistName: ch.playlistName,
-                sourceType: ch.sourceType,
-                epgChannelId: ch.epgChannelId,
-                sourceItemKey: ch.id,
-            });
-            upsertRecordingLocal(rec);
-            pushToast({ message: t('RECORDINGS.STATUS.RECORDING'), variant: 'success' });
-        } catch (err) {
-            pushToast({
-                message: err instanceof Error ? err.message : String(err),
-                variant: 'danger',
-            });
-        }
+        const epgKey = ch.epgChannelId || ch.name;
+        await toggleChannelRecording({
+            channel: ch,
+            playlist: activePlaylist,
+            currentProgram: nowPlayingMap[epgKey]?.current,
+            recordings,
+            upsertRecordingLocal,
+            pushToast,
+            t,
+        });
     };
 
     return {

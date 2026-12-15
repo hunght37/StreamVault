@@ -47,6 +47,28 @@ pub fn extract_single_clearkey_hex(drm: Option<&ChannelDrm>) -> Option<String> {
     }
 }
 
+pub fn is_hls_or_dash_url(parsed: &url::Url) -> bool {
+    let lower_path = parsed.path().to_ascii_lowercase();
+    if lower_path.ends_with(".m3u8") || lower_path.ends_with(".mpd") {
+        return true;
+    }
+    if let Some(query) = parsed.query() {
+        let lower_query = query.to_ascii_lowercase();
+        if lower_query.contains(".m3u8")
+            || lower_query.contains(".mpd")
+            || parsed.query_pairs().any(|(k, v)| {
+                let kl = k.to_ascii_lowercase();
+                let vl = v.to_ascii_lowercase();
+                (kl == "output" || kl == "type" || kl == "format")
+                    && (vl == "m3u8" || vl == "hls" || vl == "mpd" || vl == "dash")
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn build_args(req: &DvrFfmpegRequest) -> Result<Vec<String>, AppError> {
     if req.url.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) {
         return Err(AppError::validation("Invalid stream URL"));
@@ -75,12 +97,23 @@ pub fn build_args(req: &DvrFfmpegRequest) -> Result<Vec<String>, AppError> {
         "error".to_string(),
         "-y".to_string(),
         "-protocol_whitelist".to_string(),
-        "http,https,tcp,tls,crypto,rtsp,rtsps,rtmp,rtmps".to_string(),
+        "hls,applehttp,http,https,httpproxy,tcp,tls,crypto,data,rtsp,rtsps,rtmp,rtmps".to_string(),
     ];
 
     if matches!(scheme, "http" | "https") {
         args.push("-rw_timeout".to_string());
         args.push("30000000".to_string());
+
+        if !is_hls_or_dash_url(&parsed) {
+            args.extend([
+                "-reconnect".to_string(),
+                "1".to_string(),
+                "-reconnect_streamed".to_string(),
+                "1".to_string(),
+                "-reconnect_delay_max".to_string(),
+                "5".to_string(),
+            ]);
+        }
 
         if let Some(ref raw_headers) = req.headers {
             let mut header_lines = Vec::new();
@@ -114,6 +147,8 @@ pub fn build_args(req: &DvrFfmpegRequest) -> Result<Vec<String>, AppError> {
         .unwrap_or_else(|| "pipe:1".to_string());
 
     args.extend([
+        "-fflags".to_string(),
+        "+genpts".to_string(),
         "-i".to_string(),
         parsed.to_string(),
         "-c".to_string(),
@@ -122,8 +157,6 @@ pub fn build_args(req: &DvrFfmpegRequest) -> Result<Vec<String>, AppError> {
         "0:v?".to_string(),
         "-map".to_string(),
         "0:a?".to_string(),
-        "-fflags".to_string(),
-        "+genpts".to_string(),
         "-avoid_negative_ts".to_string(),
         "make_zero".to_string(),
         "-f".to_string(),

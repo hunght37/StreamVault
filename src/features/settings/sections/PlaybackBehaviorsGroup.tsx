@@ -74,6 +74,14 @@ export function PlaybackBehaviorsGroup({ draft, onChange }: SettingsSectionProps
                     onChange({ showExternalPlaybackBar })
                 }
             />
+            <ToggleRow
+                label={t('SETTINGS.ALLOW_PRIVATE_NETWORK_DVR')}
+                description={t('SETTINGS.ALLOW_PRIVATE_NETWORK_DVR_DESCRIPTION')}
+                checked={draft.allowPrivateNetworkDvr}
+                onChange={(allowPrivateNetworkDvr) =>
+                    onChange({ allowPrivateNetworkDvr })
+                }
+            />
         </div>
     );
 }

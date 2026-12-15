@@ -267,6 +267,7 @@ export function VirtualizedChannelList({
                     const isFavorite = favoriteIds?.has(ch.id) ?? false;
                     const isRecording =
                         recordingChannelKeys?.has(ch.id) ||
+                        recordingChannelKeys?.has(ch.streamUrl) ||
                         recordingChannelKeys?.has(ch.name) ||
                         false;
 

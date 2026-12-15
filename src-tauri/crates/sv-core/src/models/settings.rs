@@ -180,6 +180,7 @@ pub struct Settings {
     pub epg_offset_minutes: i32,
     pub prefer_uploaded_epg_over_xtream: bool,
     pub trusted_private_network_epg_urls: Vec<String>,
+    pub allow_private_network_dvr: bool,
     pub trusted_insecure_tls_hosts: Vec<String>,
     pub portal_connectivity_guard: bool,
     pub parental_lock_enabled: bool,
@@ -240,6 +241,7 @@ impl Default for Settings {
             epg_offset_minutes: 0,
             prefer_uploaded_epg_over_xtream: false,
             trusted_private_network_epg_urls: Vec::new(),
+            allow_private_network_dvr: false,
             trusted_insecure_tls_hosts: Vec::new(),
             portal_connectivity_guard: true,
             parental_lock_enabled: false,
@@ -268,5 +270,26 @@ impl Default for Settings {
             player_ambient_mode: false,
             show_external_playback_bar: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allow_private_network_dvr_defaults_false_and_roundtrips_camel_case() {
+        let defaults = Settings::default();
+        assert!(!defaults.allow_private_network_dvr);
+
+        let encoded = serde_json::to_value(&defaults).expect("serialize defaults");
+        assert_eq!(encoded["allowPrivateNetworkDvr"], false);
+
+        let decoded_empty: Settings = serde_json::from_str("{}").expect("deserialize empty");
+        assert!(!decoded_empty.allow_private_network_dvr);
+
+        let decoded_true: Settings =
+            serde_json::from_str(r#"{"allowPrivateNetworkDvr":true}"#).expect("deserialize true");
+        assert!(decoded_true.allow_private_network_dvr);
     }
 }

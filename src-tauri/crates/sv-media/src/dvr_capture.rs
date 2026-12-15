@@ -9,7 +9,7 @@ use sv_core::{
 use sv_db::DbHandle;
 
 use crate::download_worker::MediaToolSettings;
-use crate::dvr_ffmpeg::{run_ffmpeg_capture_with_policy, DvrFfmpegRequest};
+use crate::dvr_ffmpeg::{is_hls_or_dash_url, run_ffmpeg_capture_with_policy, DvrFfmpegRequest};
 use crate::dvr_n_m3u8dl::{run_live_capture, DvrNM3u8dlRequest};
 use crate::file_reservation::sanitize_filename_stem;
 use crate::locator::resolve_media_tool;
@@ -47,6 +47,23 @@ pub struct DvrStartManualRequest {
     pub source_item_key: Option<String>,
 }
 
+fn guard_dvr_url_error(err: AppError, policy: &UrlSafetyPolicy) -> AppError {
+    match err {
+        AppError::UnsafeUrl { message }
+            if !policy.allow_private_networks
+                && (message.contains("private")
+                    || message.contains("local")
+                    || message.contains("loopback")
+                    || message.contains("reserved")) =>
+        {
+            AppError::unsafe_url(format!(
+                "{message}. Blocked by DVR private-network guard; enable Private/LAN DVR or trust the host in Settings"
+            ))
+        }
+        other => other,
+    }
+}
+
 pub fn validate_dvr_stream_url(
     stream_url: &str,
     policy: &UrlSafetyPolicy,
@@ -59,7 +76,8 @@ pub fn validate_dvr_stream_url(
         .map_err(|_| AppError::validation("Invalid stream URL for DVR"))?;
     match parsed.scheme() {
         "http" | "https" => {
-            assert_remote_url_allowed(trimmed, policy)?;
+            assert_remote_url_allowed(trimmed, policy)
+                .map_err(|e| guard_dvr_url_error(e, policy))?;
         }
         "rtsp" | "rtsps" | "rtmp" | "rtmps" => {
             let host = parsed
@@ -75,13 +93,35 @@ pub fn validate_dvr_stream_url(
             };
             let port = parsed.port().unwrap_or(default_port);
             let probe = format!("http://{host}:{port}/");
-            assert_remote_url_allowed(&probe, policy)?;
+            assert_remote_url_allowed(&probe, policy)
+                .map_err(|e| guard_dvr_url_error(e, policy))?;
         }
         _ => {
-            assert_remote_url_allowed(trimmed, policy)?;
+            assert_remote_url_allowed(trimmed, policy)
+                .map_err(|e| guard_dvr_url_error(e, policy))?;
         }
     }
     Ok(parsed)
+}
+
+fn has_non_empty_capture_output(save_dir: &Path, save_name: &str) -> bool {
+    let prefix = format!("{save_name}.");
+    let Ok(entries) = std::fs::read_dir(save_dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        if !path.is_file() {
+            return false;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        (name == save_name || name.starts_with(&prefix))
+            && !name.ends_with(".part")
+            && !name.ends_with(".tmp")
+            && std::fs::metadata(&path).map(|m| m.len() > 0).unwrap_or(false)
+    })
 }
 
 pub async fn execute_capture(
@@ -94,8 +134,7 @@ pub async fn execute_capture(
     cancel: &TransferCancelSignal,
 ) -> Result<PathBuf, AppError> {
     let parsed = validate_dvr_stream_url(stream_url, &policy)?;
-    let lower_path = parsed.path().to_ascii_lowercase();
-    let is_hls_or_dash = lower_path.ends_with(".m3u8") || lower_path.ends_with(".mpd");
+    let is_hls_or_dash = is_hls_or_dash_url(&parsed);
 
     if is_hls_or_dash {
         if let Ok(n_m3u8dl) = resolve_media_tool(
@@ -122,17 +161,33 @@ pub async fn execute_capture(
             let _ = std::fs::remove_file(output_path);
             let req = DvrNM3u8dlRequest {
                 url: stream_url.to_string(),
-                save_dir,
+                save_dir: save_dir.clone(),
                 tmp_dir: tmp_dir.clone(),
-                save_name,
+                save_name: save_name.clone(),
                 ffmpeg_path: ffmpeg,
-                headers,
-                drm,
+                headers: headers.clone(),
+                drm: drm.clone(),
                 url_policy: policy,
             };
             let res = run_live_capture(&n_m3u8dl, &req, cancel).await;
             let _ = std::fs::remove_dir_all(&tmp_dir);
-            return res;
+            match res {
+                Ok(out) => return Ok(out),
+                Err(err) => {
+                    let unsupported_drm = drm.as_ref().is_some_and(|d| !d.supported)
+                        || matches!(err, AppError::Validation { .. });
+                    let cancelled =
+                        cancel.is_cancelled() || matches!(err, AppError::Cancelled { .. });
+                    let produced_bytes = has_non_empty_capture_output(&save_dir, &save_name);
+                    if cancelled
+                        || unsupported_drm
+                        || matches!(err, AppError::UnsafeUrl { .. })
+                        || produced_bytes
+                    {
+                        return Err(err);
+                    }
+                }
+            }
         }
     }
 

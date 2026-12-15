@@ -36,6 +36,7 @@ export const SECTION_DEFAULT_KEYS: Partial<
         'recordingFolder',
         'trustedInsecureTlsHosts',
         'portalConnectivityGuard',
+        'allowPrivateNetworkDvr',
         'openStreamOnDoubleClick',
         'seriesAutoplay',
         'playerUpNextRail',

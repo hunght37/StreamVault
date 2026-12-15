@@ -7,9 +7,11 @@ Common repository-wide rules live in [AGENTS.md](../../AGENTS.md). Use [the cont
 1. Write failing unit or integration tests first and confirm they fail for the expected reason.
 2. Implement the minimal clean change inside the assigned crate or frontend slice.
 3. Run targeted checks (`cargo test -p <crate> --manifest-path src-tauri/Cargo.toml`, `pnpm test`, or Node test runners).
-4. Before completion, run all applicable validators:
+4. Create or update a Markdown entry in `.changes/` following [the change record format](../../.changes/README.md) (`type: internal` for non-user-facing changes).
+5. Before completion, run all applicable validators:
    - `pnpm run agents:validate`
    - `pnpm run skills:validate`
+   - `pnpm run changes:validate`
    - `pnpm run mpv:verify`
 
 ## Guidance and Skill Maintenance
@@ -22,5 +24,5 @@ Common repository-wide rules live in [AGENTS.md](../../AGENTS.md). Use [the cont
 
 ## Plans, Changes, and Synthetic Fixtures
 
-- Store finalized plans in `.plans/` and user-visible release notes in `.changes/` following [the release note format](../../.changes/README.md).
+- Store finalized plans in `.plans/`, and record every code edit or repository task as a Markdown file in `.changes/` following [the change record format](../../.changes/README.md).
 - Keep all test fixtures and documentation free of real provider URLs or credentials; use local mock servers or RFC reserved test hosts.

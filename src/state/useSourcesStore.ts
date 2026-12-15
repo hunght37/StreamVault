@@ -48,13 +48,15 @@ export const useSourcesStore = create<SourcesState>((set, get) => ({
     upsertPlaylistLocal: (playlist: Playlist) => {
         set((state) => {
             const idx = state.playlists.findIndex((p) => p._id === playlist._id);
-            const next =
-                idx >= 0
-                    ? state.playlists.map((p, i) => (i === idx ? playlist : p))
-                    : [playlist, ...state.playlists];
+            const isNew = idx < 0;
+            const next = isNew
+                ? [playlist, ...state.playlists]
+                : state.playlists.map((p, i) => (i === idx ? playlist : p));
             return {
                 playlists: next,
-                activePlaylistId: state.activePlaylistId ?? playlist._id,
+                activePlaylistId: isNew
+                    ? playlist._id
+                    : (state.activePlaylistId ?? playlist._id),
             };
         });
     },

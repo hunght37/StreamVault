@@ -92,6 +92,7 @@ export async function installTauriShim(
             detailTrailerBackdrop: false,
             playerAmbientMode: false,
             showExternalPlaybackBar: true,
+            allowPrivateNetworkDvr: false,
         };
 
         let settings = { ...defaultSettings, ...(initSeed.settings ?? {}) };
@@ -342,11 +343,11 @@ export async function installTauriShim(
             ].join(':');
         }
 
-        async function parseAndStoreXmltv(url: string) {
-            const res = await fetch(url);
-            if (!res.ok) throw new Error(`XMLTV HTTP ${res.status}`);
-            const xml = await res.text();
+        function storeXmltvText(xml: string, sourceUrl: string) {
             const doc = new DOMParser().parseFromString(xml, 'application/xml');
+            if (doc.querySelector('parsererror')) {
+                throw new Error('Failed to parse XMLTV content');
+            }
             const chNodes = Array.from(doc.querySelectorAll('tv > channel'));
             const progNodes = Array.from(doc.querySelectorAll('tv > programme'));
             let addedChannels = 0;
@@ -364,7 +365,7 @@ export async function installTauriShim(
                         displayName: [{ lang: 'en', value: displayName }],
                         icon: [],
                         url: [],
-                        sourceUrl: url,
+                        sourceUrl,
                     });
                     addedChannels++;
                 }
@@ -387,7 +388,7 @@ export async function installTauriShim(
                     desc,
                     category,
                     episodeNum,
-                    sourceUrl: url,
+                    sourceUrl,
                 });
                 addedPrograms++;
             }
@@ -396,6 +397,13 @@ export async function installTauriShim(
                 totalChannels: addedChannels || chNodes.length,
                 totalPrograms: addedPrograms || progNodes.length,
             };
+        }
+
+        async function parseAndStoreXmltv(url: string) {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`XMLTV HTTP ${res.status}`);
+            const xml = await res.text();
+            return storeXmltvText(xml, url);
         }
 
         function parseCompactTimeSecs(raw: string): number | null {
@@ -1289,6 +1297,14 @@ export async function installTauriShim(
                 // EPG
                 case 'import_xmltv':
                     return parseAndStoreXmltv(String(args.url ?? ''));
+                case 'import_xmltv_text': {
+                    const text = String(args.text ?? '').trim();
+                    if (!text) throw new Error('XMLTV text must not be empty');
+                    const label = String(args.sourceLabel ?? 'manual').trim() || 'manual';
+                    return storeXmltvText(text, `pasted-xml://${label}`);
+                }
+                case 'import_xmltv_file':
+                    return { totalChannels: 0, totalPrograms: 0 };
                 case 'get_epg_channels': {
                     const s = String(args.search ?? '').trim().toLowerCase();
                     if (!s) return epgChannels;

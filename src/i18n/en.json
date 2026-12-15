@@ -350,6 +350,8 @@
         "CLEAR_EPG_DATA": "Clear EPG data",
         "PORTAL_CONNECTIVITY_GUARD": "Pause requests to unavailable sources",
         "PORTAL_CONNECTIVITY_GUARD_DESCRIPTION": "Trip a 30-second circuit breaker after consecutive connection failures.",
+        "ALLOW_PRIVATE_NETWORK_DVR": "Allow DVR on local/private network streams",
+        "ALLOW_PRIVATE_NETWORK_DVR_DESCRIPTION": "Permit Live DVR capture for LAN or loopback stream addresses when using local tuners.",
         "DASHBOARD": "Dashboard",
         "DASHBOARD_SUBTITLE": "Choose which dashboard rails are displayed.",
         "DASHBOARD_HERO": "Hero banner",
@@ -439,6 +441,7 @@
     "EMBEDDED_MPV": {
         "PLAYER": {
             "BACK": "Back",
+            "BACK_TO_OVERVIEW": "Back to overview",
             "RETRY": "Retry",
             "STALLED": "Stream is taking longer than expected to buffer.",
             "PLAYBACK_FAILED": "Embedded MPV playback failed.",
@@ -456,7 +459,8 @@
             "PLAYBACK_SPEED": "Speed",
             "ASPECT_RATIO": "Aspect ratio",
             "START_RECORDING": "Start DVR recording",
-            "STOP_RECORDING": "Stop DVR recording",
+            "RECORD": "Record",
+            "STOP_RECORDING": "Stop recording",
             "RECORDING": "Recording",
             "ENTER_FULLSCREEN": "Enter fullscreen",
             "EXIT_FULLSCREEN": "Exit fullscreen",
@@ -512,6 +516,15 @@
         "NO_PROGRAM_INFO": "No program information available",
         "IMPORT_PROGRESS": "EPG import",
         "CANCEL_IMPORT": "Cancel import",
+        "IMPORT_METHOD": "Import method",
+        "IMPORT_MODE_URL": "URL",
+        "IMPORT_MODE_FILE": "Local file",
+        "IMPORT_MODE_TEXT": "Paste XML",
+        "FILE_PATH_LABEL": "XMLTV file path",
+        "SOURCE_LABEL": "Source label (optional)",
+        "PASTE_XML_LABEL": "XMLTV content",
+        "IMPORT_SUCCESS": "Imported {{channels}} channels and {{programs}} programmes.",
+        "TAURI_DIALOG_UNAVAILABLE": "File browser is unavailable outside the desktop window. Enter the file path manually.",
         "GUIDE": {
             "TITLE": "Programme guide",
             "TODAY": "Today",
@@ -592,9 +605,21 @@
         "EMPTY_HINT": "Start a manual recording from Live TV or schedule a future programme from the EPG.",
         "START_MANUAL": "Record channel",
         "STOP": "Stop recording",
+        "STOP_SHORT": "Stop",
         "SCHEDULE": "Schedule recording",
+        "SCHEDULE_SHORT": "Schedule",
         "CANCEL_SCHEDULE": "Cancel schedule",
         "DELETE": "Delete recording",
+        "FFMPEG_FALLBACK_NOTICE": "N_m3u8DL-RE.exe not found — Live DVR will capture streams using ffmpeg.exe.",
+        "CHANNEL_BROWSER_TITLE": "Browse playlist channels",
+        "CHANNEL_BROWSER_EMPTY": "Add an M3U, Xtream, or Stalker source to browse and record channels directly.",
+        "QUICK_SELECT_CHANNEL": "Quick-select channel",
+        "QUICK_SELECT_PLACEHOLDER": "Choose a channel to prefill…",
+        "ADD_M3U": "Add M3U",
+        "SHOWING_LIMITED": "Showing {{shown}} of {{total}} channels — filter to narrow",
+        "RECORD_CHANNEL_ARIA": "Record {{name}}",
+        "STOP_CHANNEL_ARIA": "Stop {{name}}",
+        "SCHEDULE_CHANNEL_ARIA": "Schedule {{name}}",
         "STATUS": {
             "SCHEDULED": "Scheduled",
             "RECORDING": "Recording",
@@ -607,7 +632,8 @@
             "DVR_N_M3U8DL_RE_REQUIRED": "N_m3u8DL-RE.exe is required for HLS/DASH DVR capture. Configure it in Settings → Playback.",
             "DVR_DRM_NOT_SUPPORTED": "DRM-protected streams cannot be recorded.",
             "DVR_MISSED_SCHEDULE": "Scheduled broadcast window ended before capture started.",
-            "DVR_SCHEDULE_INVALID_RANGE": "Scheduled time range is invalid or already ended."
+            "DVR_SCHEDULE_INVALID_RANGE": "Scheduled time range is invalid or already ended.",
+            "INVALID_STREAM_URL": "Cannot start recording: channel stream URL is empty or invalid."
         }
     },
     "REMOTE_CONTROL": {
@@ -638,6 +664,7 @@
     },
     "WORKSPACE": {
         "SHELL": {
+            "HOME_OVERVIEW": "Overview",
             "RAIL_DASHBOARD": "Dashboard",
             "RAIL_SOURCES": "Sources",
             "RAIL_LIVE": "Live TV",

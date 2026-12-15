@@ -350,6 +350,8 @@
         "CLEAR_EPG_DATA": "Xóa dữ liệu EPG",
         "PORTAL_CONNECTIVITY_GUARD": "Tạm dừng yêu cầu tới nguồn không phản hồi",
         "PORTAL_CONNECTIVITY_GUARD_DESCRIPTION": "Ngắt mạch trong 30 giây sau các lỗi kết nối liên tiếp.",
+        "ALLOW_PRIVATE_NETWORK_DVR": "Cho phép ghi DVR trên luồng mạng nội bộ",
+        "ALLOW_PRIVATE_NETWORK_DVR_DESCRIPTION": "Cho phép ghi Live DVR từ địa chỉ mạng nội bộ (LAN) hoặc loopback khi dùng bộ thu cục bộ.",
         "DASHBOARD": "Bảng điều khiển",
         "DASHBOARD_SUBTITLE": "Chọn các hàng nội dung hiển thị trên Bảng điều khiển.",
         "DASHBOARD_HERO": "Biểu ngữ nổi bật",
@@ -439,6 +441,7 @@
     "EMBEDDED_MPV": {
         "PLAYER": {
             "BACK": "Quay lại",
+            "BACK_TO_OVERVIEW": "Về trang tổng",
             "RETRY": "Thử lại",
             "STALLED": "Luồng đang mất nhiều thời gian hơn dự kiến để nạp.",
             "PLAYBACK_FAILED": "Phát qua MPV tích hợp thất bại.",
@@ -456,7 +459,8 @@
             "PLAYBACK_SPEED": "Tốc độ",
             "ASPECT_RATIO": "Tỷ lệ khung hình",
             "START_RECORDING": "Bắt đầu ghi hình DVR",
-            "STOP_RECORDING": "Dừng ghi hình DVR",
+            "RECORD": "Ghi hình",
+            "STOP_RECORDING": "Dừng ghi",
             "RECORDING": "Đang ghi hình",
             "ENTER_FULLSCREEN": "Toàn màn hình",
             "EXIT_FULLSCREEN": "Thoát toàn màn hình",
@@ -510,8 +514,17 @@
         "PREVIOUS_DAY": "Ngày trước",
         "LIVE_STREAM": "Trực tiếp",
         "NO_PROGRAM_INFO": "Chưa có thông tin chương trình",
-        "IMPORT_PROGRESS": "Đang nhập EPG",
+        "IMPORT_PROGRESS": "Nhập EPG",
         "CANCEL_IMPORT": "Hủy nhập",
+        "IMPORT_METHOD": "Phương thức nhập",
+        "IMPORT_MODE_URL": "URL",
+        "IMPORT_MODE_FILE": "Tệp cục bộ",
+        "IMPORT_MODE_TEXT": "Dán XML",
+        "FILE_PATH_LABEL": "Đường dẫn tệp XMLTV",
+        "SOURCE_LABEL": "Nhãn nguồn (tùy chọn)",
+        "PASTE_XML_LABEL": "Nội dung XMLTV",
+        "IMPORT_SUCCESS": "Đã nhập {{channels}} kênh và {{programs}} chương trình.",
+        "TAURI_DIALOG_UNAVAILABLE": "Trình duyệt tệp không khả dụng ngoài cửa sổ ứng dụng. Hãy nhập đường dẫn tệp thủ công.",
         "GUIDE": {
             "TITLE": "Lịch phát sóng",
             "TODAY": "Hôm nay",
@@ -592,9 +605,21 @@
         "EMPTY_HINT": "Bắt đầu ghi trực tiếp từ Live TV hoặc hẹn giờ ghi chương trình trong Lịch phát sóng.",
         "START_MANUAL": "Ghi kênh này",
         "STOP": "Dừng ghi",
+        "STOP_SHORT": "Dừng",
         "SCHEDULE": "Hẹn giờ ghi",
+        "SCHEDULE_SHORT": "Hẹn giờ",
         "CANCEL_SCHEDULE": "Hủy hẹn giờ",
         "DELETE": "Xóa bản ghi",
+        "FFMPEG_FALLBACK_NOTICE": "Chưa tìm thấy N_m3u8DL-RE.exe — Live DVR sẽ ghi hình bằng ffmpeg.exe.",
+        "CHANNEL_BROWSER_TITLE": "Duyệt kênh từ danh sách",
+        "CHANNEL_BROWSER_EMPTY": "Thêm nguồn M3U, Xtream hoặc Stalker để duyệt và ghi hình kênh trực tiếp.",
+        "QUICK_SELECT_CHANNEL": "Chọn nhanh kênh",
+        "QUICK_SELECT_PLACEHOLDER": "Chọn một kênh để điền sẵn…",
+        "ADD_M3U": "Thêm M3U",
+        "SHOWING_LIMITED": "Đang hiện {{shown}} / {{total}} kênh — lọc để thu hẹp",
+        "RECORD_CHANNEL_ARIA": "Ghi hình {{name}}",
+        "STOP_CHANNEL_ARIA": "Dừng {{name}}",
+        "SCHEDULE_CHANNEL_ARIA": "Hẹn giờ {{name}}",
         "STATUS": {
             "SCHEDULED": "Đã hẹn giờ",
             "RECORDING": "Đang ghi",
@@ -607,7 +632,8 @@
             "DVR_N_M3U8DL_RE_REQUIRED": "Cần có N_m3u8DL-RE.exe để ghi DVR HLS/DASH. Hãy cấu hình trong Cài đặt → Phát lại.",
             "DVR_DRM_NOT_SUPPORTED": "Không thể ghi các luồng có bảo vệ DRM.",
             "DVR_MISSED_SCHEDULE": "Khung giờ phát sóng đã kết thúc trước khi kịp ghi hình.",
-            "DVR_SCHEDULE_INVALID_RANGE": "Khoảng thời gian hẹn giờ không hợp lệ hoặc đã qua."
+            "DVR_SCHEDULE_INVALID_RANGE": "Khoảng thời gian hẹn giờ không hợp lệ hoặc đã qua.",
+            "INVALID_STREAM_URL": "Không thể bắt đầu ghi: URL luồng kênh trống hoặc không hợp lệ."
         }
     },
     "REMOTE_CONTROL": {
@@ -638,6 +664,7 @@
     },
     "WORKSPACE": {
         "SHELL": {
+            "HOME_OVERVIEW": "Trang tổng",
             "RAIL_DASHBOARD": "Trang chủ",
             "RAIL_SOURCES": "Nguồn phát",
             "RAIL_LIVE": "Truyền hình",

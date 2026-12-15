@@ -19,9 +19,13 @@
         "agents:validate": "node tools/skills/validate-agent-guidance.mjs",
         "skills:validate": "node tools/skills/validate-repository-skills.mjs",
         "skills:test": "node --test tools/skills/validate.test.mjs",
+        "changes:validate": "node tools/changes/validate-changes.mjs",
+        "changes:test": "node --test tools/changes/validate-changes.test.mjs",
         "i18n:validate": "node tools/i18n/check-parity.mjs",
         "mpv:verify": "node tools/mpv/verify-windows-bundle.mjs --target-dir src-tauri/target/debug",
-        "mpv:verify:test": "node --test tools/mpv/verify-windows-bundle.test.mjs"
+        "mpv:verify:test": "node --test tools/mpv/verify-windows-bundle.test.mjs",
+        "commit:validate": "node tools/git/validate-commit-msg.mjs --check-branch",
+        "commit:test": "node --test tools/git/validate-commit-msg.test.mjs"
     },
     "dependencies": {
         "@tanstack/react-virtual": "^3.13.6",

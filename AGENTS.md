@@ -6,7 +6,7 @@ StreamVault is a Windows 10/11 x64 (`x86_64-pc-windows-msvc`) IPTV, EPG, VOD, Do
 
 - Install JS dependencies with `pnpm install` before running typecheck, Vitest, Playwright, or Tauri builds.
 - Ensure Rust stable `x86_64-pc-windows-msvc` and `vendor/mpv-dev/64` are bootstrapped (`tools/mpv/setup-mpv-dev.ps1`).
-- Governance checks: `pnpm run agents:validate` and `pnpm run skills:validate`.
+- Governance checks: `pnpm run agents:validate`, `pnpm run skills:validate`, `pnpm run changes:validate`, and `pnpm run commit:validate`.
 - Rust checks: `cargo check --workspace --manifest-path src-tauri/Cargo.toml` and `cargo test --workspace --manifest-path src-tauri/Cargo.toml`.
 - Frontend checks: `pnpm run typecheck`, `pnpm test`, and `pnpm tauri build`.
 - Bundle verification: `node tools/mpv/verify-windows-bundle.mjs --target-dir src-tauri/target/debug`.
@@ -22,13 +22,15 @@ StreamVault is a Windows 10/11 x64 (`x86_64-pc-windows-msvc`) IPTV, EPG, VOD, Do
 - **NativeHwnd Z-Order:** Any modal, dialog, or popover opening over `NativeHwnd` video must call `mpv_set_hidden(..., true)` on mount and restore `false` on close.
 - **Synthetic Test Data Only:** Never put real credentials, URLs, or provider names in tests, fixtures, docs, or commits.
 - **Crate Boundaries:** `sv-media` must never depend on `sv-portals`; provider-neutral resolver traits belong in `sv-core`.
+- **Mandatory Change Record (`.changes/`):** Every code edit, bug fix, feature, refactor, test, skill/rule/doc update, or configuration change MUST create or update a Markdown entry under `.changes/` (use `type: internal` without `highlight` for non-user-facing work; see [.changes/README.md](.changes/README.md)).
+- **Git Commit & Branch Hygiene:** Follow Conventional Commits (`<type>(<scope>): <subject>`) and branch layout (`main`, `develop`, `<type>/<slug>`, and Release PR branches; see [Git workflow](docs/development/git-workflow.md)) verified by `pnpm run commit:validate`.
 
 ## Keep Guidance Small and Canonical
 
 - Keep `AGENTS.md` <= 200 lines and <= 16 KiB with zero `@` imports.
 - Keep `CLAUDE.md` <= 30 lines and <= 2 KiB with exactly one standalone `@AGENTS.md` import.
-- Store detailed subsystem contracts under `docs/architecture/`, workflows under [agent-workflow.md](docs/development/agent-workflow.md), plans in `.plans/`, and release notes in `.changes/`.
-- After editing guidance or skills, run `pnpm run agents:validate` and `pnpm run skills:validate`. Keep `.claude/skills/` directory links synchronized with `.agents/skills/`.
+- Store detailed subsystem contracts under `docs/architecture/`, workflows under [agent-workflow.md](docs/development/agent-workflow.md) and [git-workflow.md](docs/development/git-workflow.md), plans in `.plans/`, and mandatory change records / release notes in `.changes/`.
+- After editing guidance, skills, or code, run `pnpm run agents:validate`, `pnpm run skills:validate`, `pnpm run changes:validate`, and `pnpm run commit:validate`. Keep `.claude/skills/` directory links synchronized with `.agents/skills/`.
 
 ## Read by Task
 

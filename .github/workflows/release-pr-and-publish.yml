@@ -1,0 +1,183 @@
+name: Release PR & Windows Publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release-flow:
+    name: Release PR or Publish Signed Windows Release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.28.0'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Inspect version and unreleased .changes entries
+        id: plan
+        run: node tools/release/release-plan.mjs --inspect --github-output "$env:GITHUB_OUTPUT"
+
+      - name: Validate repository governance, changes, i18n, and frontend tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pnpm run agents:validate; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run skills:validate; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run changes:validate; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run changes:test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run commit:validate; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run commit:test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run release:test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run i18n:validate; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run typecheck; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Setup pinned libmpv and run Rust tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\tools\mpv\setup-mpv-dev.ps1
+          cargo test --workspace --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare or update rolling Release PR
+        if: steps.plan.outputs.tag_exists == 'true' && steps.plan.outputs.has_unreleased == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-pr-body.md"
+          node tools/release/release-plan.mjs --prepare --notes-out $notesFile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cargo check --workspace --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $prBody = (Get-Content $notesFile -Raw) + "`n---`n> **Merge PR này để tự động tạo tag ``v$ver``, build gói Windows có chữ ký số (``.msi``, ``-setup.exe``, portable ``.zip``, ``latest.json``) và phát hành GitHub Release ``Latest``.**`n"
+          Set-Content -Path $notesFile -Value $prBody -Encoding UTF8
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B release/next
+          git add -A
+          git commit -m "chore(release): prepare StreamVault v$ver"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          git push origin HEAD:refs/heads/release/next --force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $existing = gh pr list --head release/next --base main --state open --json number | ConvertFrom-Json
+          $title = "chore(release): StreamVault v$ver"
+          if ($existing.Count -gt 0) {
+            gh pr edit "$($existing[0].number)" --title $title --body-file $notesFile
+          } else {
+            gh pr create --base main --head release/next --title $title --body-file $notesFile
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build signed Windows release and publish Latest GitHub Release
+        if: steps.plan.outputs.tag_exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            throw "Missing TAURI_SIGNING_PRIVATE_KEY secret required for Tauri updater artifact signing."
+          }
+
+          $ver = "${{ steps.plan.outputs.current_version }}"
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          node tools/release/release-plan.mjs --notes-only --version $ver --out $notesFile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $bundleRoot = "src-tauri\target\release\bundle"
+          if (Test-Path $bundleRoot) { Remove-Item $bundleRoot -Recurse -Force }
+
+          pnpm tauri build --config src-tauri/tauri.ci.conf.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          node tools/mpv/verify-windows-bundle.mjs --target-dir src-tauri/target/release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $stage = "src-tauri\target\release\bundle\release-v$ver"
+          $portableDir = Join-Path $stage "portable-stage"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path $portableDir | Out-Null
+
+          Copy-Item "src-tauri\target\release\streamvault.exe","src-tauri\target\release\libmpv-2.dll","src-tauri\target\release\cacert.pem","LICENSE.md","NOTICE.md" -Destination $portableDir
+          $zipPath = Join-Path $stage "StreamVault-v$ver-windows-x64-portable.zip"
+          Compress-Archive -Path "$portableDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
+          Remove-Item $portableDir -Recurse -Force
+
+          foreach ($dir in @("src-tauri\target\release\bundle\msi", "src-tauri\target\release\bundle\nsis")) {
+            if (Test-Path $dir) {
+              Get-ChildItem $dir -File | Where-Object {
+                $_.Name -match '\.(?:msi|exe|zip)(?:\.sig)?$'
+              } | Copy-Item -Destination $stage
+            }
+          }
+
+          $hashTargets = Get-ChildItem $stage -File | Where-Object {
+            $_.Name -match '\.(?:msi|exe|zip)$'
+          } | Sort-Object Name
+          $sumLines = foreach ($f in $hashTargets) {
+            $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($f.Name)"
+          }
+          [System.IO.File]::WriteAllLines((Join-Path (Resolve-Path $stage) "SHA256SUMS.txt"), $sumLines)
+
+          $latestJsonPath = Join-Path $stage "latest.json"
+          node tools/release/generate-latest-json.mjs `
+            --version $ver `
+            --repo $env:GITHUB_REPOSITORY `
+            --bundle-dir "src-tauri/target/release/bundle" `
+            --notes-file $notesFile `
+            --out $latestJsonPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$ver" -m "Release StreamVault v$ver (Windows x64)"
+          git push origin "v$ver"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $assets = Get-ChildItem $stage -File | ForEach-Object { $_.FullName }
+          gh release create "v$ver" @assets `
+            --title "StreamVault v$ver (Windows x64)" `
+            --notes-file $notesFile `
+            --latest `
+            --verify-tag
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

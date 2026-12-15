@@ -89,9 +89,26 @@ fn service_unavailable_cors() -> Response<Vec<u8>> {
         .unwrap_or_else(|_| Response::new(Vec::new()))
 }
 
+pub(crate) async fn shutdown_runtime_services(state: &AppState) {
+    state.stop_all_stalker_watchdogs();
+    state.mpv.dispose_all();
+    state.wgl.dispose_all();
+    let _ = state.external_player.close_external_player(None);
+    state.download_manager.shutdown();
+    state.dvr_scheduler.shutdown();
+    state.dvr_manager.shutdown().await;
+    state.remote_server.stop().await;
+    state.loopback_proxy.stop().await;
+    let _ = state
+        .db
+        .drain_and_shutdown(std::time::Duration::from_secs(3))
+        .await;
+}
+
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
         .register_uri_scheme_protocol("streamvault-artwork", |ctx, request| {
             let app = ctx.app_handle();
             match app.try_state::<AppState>() {
@@ -107,6 +124,11 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+
             let app_data_dir = app
                 .path()
                 .app_data_dir()
@@ -138,6 +160,7 @@ pub fn run() {
             commands::settings::lock_parental,
             commands::settings::get_parental_status,
             commands::settings::reset_app_data,
+            commands::settings::prepare_for_update_restart,
             // playlists
             commands::playlists::import_m3u_url,
             commands::playlists::import_m3u_file,
@@ -259,21 +282,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<AppState>() {
-                state.stop_all_stalker_watchdogs();
-                state.mpv.dispose_all();
-                state.wgl.dispose_all();
-                let _ = state.external_player.close_external_player(None);
-                state.download_manager.shutdown();
-                state.dvr_scheduler.shutdown();
-                tauri::async_runtime::block_on(async {
-                    state.dvr_manager.shutdown().await;
-                    state.remote_server.stop().await;
-                    state.loopback_proxy.stop().await;
-                    let _ = state
-                        .db
-                        .drain_and_shutdown(std::time::Duration::from_secs(3))
-                        .await;
-                });
+                tauri::async_runtime::block_on(shutdown_runtime_services(&state));
             }
         }
     });
@@ -310,5 +319,7 @@ mod tests {
         assert!(has("core:window:allow-toggle-maximize"));
         assert!(has("core:window:allow-is-maximized"));
         assert!(has("core:window:allow-is-fullscreen"));
+        assert!(has("updater:default"));
+        assert!(has("process:allow-restart"));
     }
 }

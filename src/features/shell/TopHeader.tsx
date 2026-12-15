@@ -1,5 +1,6 @@
 import {
     ArrowLeft,
+    ArrowUpCircle,
     ChevronDown,
     Command,
     FolderOpen,
@@ -21,6 +22,7 @@ import {
     useParentalStore,
     useSettingsStore,
     useSourcesStore,
+    useUpdaterStore,
     type WorkspaceRoute,
 } from '../../state';
 
@@ -79,6 +81,8 @@ export function TopHeader() {
     const parentalStatus = useParentalStore((s) => s.status);
     const setPinDialogOpen = useParentalStore((s) => s.setPinDialogOpen);
     const lockNow = useParentalStore((s) => s.lockNow);
+    const availableUpdate = useUpdaterStore((s) => s.availableUpdate);
+    const setUpdateDialogOpen = useUpdaterStore((s) => s.setDialogOpen);
 
     useEffect(() => {
         const el = containerRef.current;
@@ -167,6 +171,16 @@ export function TopHeader() {
         }
     }
     if (layoutTier !== 'wide') {
+        if (availableUpdate) {
+            overflowItems.push({
+                id: 'overflow-update-available',
+                label: t('ABOUT.UPDATE_NOW', {
+                    version: availableUpdate.version,
+                }),
+                icon: <ArrowUpCircle className="w-4 h-4" />,
+                onSelect: () => setUpdateDialogOpen(true),
+            });
+        }
         overflowItems.push(
             {
                 id: 'overflow-context-panel',
@@ -280,6 +294,20 @@ export function TopHeader() {
             </div>
 
             <div className="ml-auto flex items-center gap-1.5 shrink-0">
+                {layoutTier !== 'narrow' && availableUpdate ? (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={t('ABOUT.BADGE_LABEL', {
+                            version: availableUpdate.version,
+                        })}
+                        leftIcon={<ArrowUpCircle className="w-3.5 h-3.5" />}
+                        onClick={() => setUpdateDialogOpen(true)}
+                    >
+                        <span>v{availableUpdate.version}</span>
+                    </Button>
+                ) : null}
+
                 {layoutTier !== 'narrow' ? (
                     <Button
                         variant="secondary"

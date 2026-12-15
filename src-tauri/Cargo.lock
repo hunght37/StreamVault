@@ -3255,7 +3255,7 @@ checksum = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
 
 [[package]]
 name = "streamvault"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "raw-window-handle",
@@ -3316,7 +3316,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sv-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "hmac",
@@ -3333,7 +3333,7 @@ dependencies = [
 
 [[package]]
 name = "sv-db"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -3347,7 +3347,7 @@ dependencies = [
 
 [[package]]
 name = "sv-media"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "hex",
@@ -3366,7 +3366,7 @@ dependencies = [
 
 [[package]]
 name = "sv-mpv"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "raw-window-handle",
  "serde",
@@ -3379,7 +3379,7 @@ dependencies = [
 
 [[package]]
 name = "sv-parsers"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3395,7 +3395,7 @@ dependencies = [
 
 [[package]]
 name = "sv-portals"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3419,7 +3419,7 @@ dependencies = [
 
 [[package]]
 name = "sv-remote"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "rand 0.8.8",

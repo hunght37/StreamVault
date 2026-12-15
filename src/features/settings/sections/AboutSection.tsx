@@ -18,7 +18,7 @@ export function AboutSection() {
                         StreamVault for Windows 10/11 (x64)
                     </div>
                     <div className="sv-mono text-[length:var(--app-text-xs)] text-[var(--app-muted-color)]">
-                        {t('ABOUT.VERSION')}: 0.1.0 · com.streamvault.app
+                        {t('ABOUT.VERSION')}: 0.1.1 · com.streamvault.app
                     </div>
                     <p className="mt-2 mb-0 text-[length:var(--app-text-sm)] text-[var(--app-body-color)] leading-relaxed">
                         {t('ABOUT.LICENSE_NOTE')} StreamVault is an independent clean-room
